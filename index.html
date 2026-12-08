@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+  />
+  <title>3D Map Viewer</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <div id="map" aria-label="Map"></div>
+
+    <button id="btn-enter-3d" class="btn btn-enter-3d" type="button">
+      Enter 3D
+    </button>
+
+    <button id="btn-back" class="btn btn-back" type="button" aria-label="Back to 2D">
+      ← Back
+    </button>
+
+    <aside id="panel" class="panel visible" aria-label="Map controls">
+      <h2>Map layers</h2>
+
+      <div class="status-row" id="buildings-row">
+        <span class="status-left">
+          <span class="spinner" id="buildings-spinner" aria-hidden="true"></span>
+          Buildings
+        </span>
+        <span id="buildings-status">2D</span>
+      </div>
+
+      <label class="toggle">
+        <input id="chk-plots" type="checkbox" />
+        Plots
+      </label>
+      <div class="status-row plots-status-row">
+        <span>Plots data</span>
+        <span id="plots-status">Off</span>
+      </div>
+
+      <label class="toggle">
+        <input id="chk-lulc" type="checkbox" />
+        LULC
+      </label>
+
+      <label class="toggle">
+        <input id="chk-satellite" type="checkbox" />
+        Satellite
+      </label>
+
+      <label class="toggle">
+        <input id="chk-terrain" type="checkbox" checked />
+        Terrain
+      </label>
+
+      <div id="lulc-legend" class="lulc-legend" hidden>
+        <div class="lulc-legend-title">ESA / Esri 10m · 2023</div>
+        <div class="lulc-legend-grid">
+          <span><i style="background:#1A5BAB"></i>Water</span>
+          <span><i style="background:#358221"></i>Trees</span>
+          <span><i style="background:#A7DC11"></i>Grass</span>
+          <span><i style="background:#87D19E"></i>Flooded</span>
+          <span><i style="background:#FFDB5C"></i>Crops</span>
+          <span><i style="background:#EECFA8"></i>Scrub</span>
+          <span><i style="background:#ED022A"></i>Built</span>
+          <span><i style="background:#EDE9E4"></i>Bare</span>
+          <span><i style="background:#C6AD8D"></i>Rangeland</span>
+          <span><i style="background:#C8C8C8"></i>Clouds</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

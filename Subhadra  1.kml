@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2" xmlns:kml="http://www.opengis.net/kml/2.2" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:ex="http://earth.google.com/kml/ext">
+<Document>
+	<ex:extension>base64;CooBCoEBCn8KAggBEnkKdwokCiAKAwjQDxoHCNLtZRD_ASEAAAAAAADwPykAAAAAAAAAABgAEg8KCAitgO8HEP8BEKAfGAAaGgoHCP___wcQQBIICK2A7wcQ_wEYoB8gACgAIgkIARIFCP___wcqFwgBEggI____BxD_ARkAAAAAAADwPyAAEgQIARAA</ex:extension>
+	<name>Subhadra .kml</name>
+	<gx:CascadingStyle kml:id="__managed_style_08D27AD24A438A7D67A7_highlight">
+		<ex:extension>base64;EgIYAQ</ex:extension>
+		<Style>
+			<IconStyle>
+				<scale>1.2</scale>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>4.8</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<gx:CascadingStyle kml:id="__managed_style_08D27AD24A438A7D67A7_normal">
+		<ex:extension>base64;EgIYAQ</ex:extension>
+		<Style>
+			<IconStyle>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>3.2</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<StyleMap id="__managed_style_08D27AD24A438A7D67A7">
+		<Pair>
+			<key>normal</key>
+			<styleUrl>#__managed_style_08D27AD24A438A7D67A7_normal</styleUrl>
+		</Pair>
+		<Pair>
+			<key>highlight</key>
+			<styleUrl>#__managed_style_08D27AD24A438A7D67A7_highlight</styleUrl>
+		</Pair>
+	</StyleMap>
+	<Placemark id="00FFFD1DF5438A7B50B0">
+		<name>Subhadra</name>
+		<styleUrl>#__managed_style_08D27AD24A438A7D67A7</styleUrl>
+		<Polygon>
+			<tessellate>1</tessellate>
+			<outerBoundaryIs>
+				<LinearRing>
+					<coordinates>
+						73.54480609523283,19.90610401392804,0 73.54480481151755,19.90612332131144,0 73.54480627412543,19.9062558255013,0 73.54488338789007,19.90644700436534,0 73.5449170857769,19.90658462944507,0 73.54512554599434,19.90662473620144,0 73.54564016763246,19.90649197003793,0 73.54581612082434,19.90647146855394,0 73.54590915086422,19.90659172730411,0 73.54600077957764,19.90672759822925,0 73.54600734920557,19.90674210255362,0 73.54601650692625,19.90675373971544,0 73.54602089167871,19.90677630071804,0 73.54603247279277,19.90686328221747,0 73.54590036262405,19.90700941110292,0 73.54576234002856,19.90721564065284,0 73.54558808415757,19.9077482793136,0 73.54559371921772,19.90790078216062,0 73.54578897007872,19.90787672692973,0 73.54582386391812,19.90787235498147,0 73.54604208857083,19.90795961886635,0 73.54608010317715,19.90796309578686,0 73.54612528592352,19.90805493119266,0 73.54613021095466,19.9080764624177,0 73.54612502930922,19.90809099042728,0 73.54613089445253,19.90825769039968,0 73.5461314381095,19.90826427848173,0 73.54609276154295,19.90842549941644,0 73.54608983707138,19.90842980421874,0 73.54608170871992,19.90844926764263,0 73.54598945487113,19.90859295216823,0 73.5459772129871,19.90861102493405,0 73.54581433283718,19.90877865424065,0 73.54551707859346,19.9088085583986,0 73.5454989835729,19.90880228505404,0 73.54534673675728,19.90872988009249,0 73.54505712470367,19.90901126933491,0 73.54504234870693,19.90903056093748,0 73.54337912352679,19.90884521212183,0 73.54305730423351,19.90781114893931,0 73.54324061757154,19.90749323635234,0 73.54362589003455,19.90715535520079,0 73.54449615839883,19.90635566563959,0 73.54480609523283,19.90610401392804,0 
+					</coordinates>
+				</LinearRing>
+			</outerBoundaryIs>
+		</Polygon>
+		<atom:link rel="app" href="https://www.google.com/earth/about/versions/#earth-pro" title="Google Earth Pro 7.3.7.1327"></atom:link>
+	</Placemark>
+</Document>
+</kml>
