@@ -46,6 +46,24 @@
       </div>
 
       <label class="toggle">
+        <input id="chk-contour" type="checkbox" />
+        Contour
+      </label>
+      <div class="status-row plots-status-row">
+        <span>Contour data</span>
+        <span id="contour-status">Off</span>
+      </div>
+
+      <label class="toggle">
+        <input id="chk-dem" type="checkbox" />
+        DEM
+      </label>
+      <div class="status-row plots-status-row">
+        <span>DEM data</span>
+        <span id="dem-status">Off</span>
+      </div>
+
+      <label class="toggle">
         <input id="chk-lulc" type="checkbox" />
         LULC
       </label>
@@ -80,6 +98,7 @@
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -14,10 +14,19 @@
   const BUILDINGS_GLASS_LAYER = "custom-3d-buildings-glass";
   // Load the village KML directly when Plots is turned on
   const PLOTS_KML_URL = "Bhilmal_full_village_plots_owners.kml";
+  const CONTOUR_KML_URL = "subhadra_contour.kml";
   // White boundaries (matches KML) + dark casing so they read on light/sat basemaps
   const PLOTS_COLOR = "#ffffff";
   const PLOTS_CASING = "#0b3d4a";
   const PLOTS_FILL_COLOR = "#26c6da";
+  const CONTOUR_SOURCE = "subhadra-contour";
+  const CONTOUR_LAYER = "subhadra-contour-line";
+  const CONTOUR_LABEL = "subhadra-contour-label";
+  const DEM_URL = "Subhadra_DEM.tif";
+  const DEM_OVERLAY_SOURCE = "subhadra-dem-overlay";
+  const DEM_OVERLAY_LAYER = "subhadra-dem-overlay-layer";
+  const DEM_TERRAIN_SOURCE = "subhadra-dem-terrain";
+  const DEM_PROTOCOL = "subhadradem";
 
   const LULC_MOSAIC = encodeURIComponent(
     JSON.stringify({
@@ -128,6 +137,15 @@
     plotsBounds: null,
     plotsLoading: false,
     plotsLoaded: false,
+    contourOn: false,
+    contourBounds: null,
+    contourLoading: false,
+    contourLoaded: false,
+    demOn: false,
+    demLoading: false,
+    demLoaded: false,
+    demMeta: null, // { west, south, east, north, width, height, min, max, data }
+    demProtocolReady: false,
     firstOverlayId: null,
     satelliteBeforeId: null,
     buildingSourceId: null,
@@ -149,7 +167,11 @@
     chkSatellite: document.getElementById("chk-satellite"),
     chkLulc: document.getElementById("chk-lulc"),
     chkPlots: document.getElementById("chk-plots"),
+    chkContour: document.getElementById("chk-contour"),
+    chkDem: document.getElementById("chk-dem"),
     plotsStatus: document.getElementById("plots-status"),
+    contourStatus: document.getElementById("contour-status"),
+    demStatus: document.getElementById("dem-status"),
     lulcLegend: document.getElementById("lulc-legend"),
     buildingsStatus: document.getElementById("buildings-status"),
     buildingsSpinner: document.getElementById("buildings-spinner"),
@@ -520,21 +542,13 @@
       return enrichPlotProperties(api.kml(dom));
     }
 
-    // Fallback: lightweight placemark parser
+    // Fallback: lightweight placemark parser (polygons + lines)
     const placemarks = [...dom.getElementsByTagName("Placemark")];
     const features = [];
-    for (const pm of placemarks) {
-      const name = pm.getElementsByTagName("name")[0]?.textContent?.trim() || "";
-      const plotNo =
-        [...pm.getElementsByTagName("Data")]
-          .find((d) => d.getAttribute("name") === "plotNo")
-          ?.getElementsByTagName("value")[0]?.textContent || "";
-      const coordNodes = pm.getElementsByTagName("coordinates");
-      if (!coordNodes.length) continue;
 
-      // First <coordinates> in outer boundary
-      const outerText = coordNodes[0].textContent.trim();
-      const outer = outerText
+    const parseCoordText = (text) =>
+      text
+        .trim()
         .split(/\s+/)
         .filter(Boolean)
         .map((pair) => {
@@ -542,6 +556,48 @@
           return [lng, lat];
         })
         .filter((c) => Number.isFinite(c[0]) && Number.isFinite(c[1]));
+
+    for (const pm of placemarks) {
+      const name = pm.getElementsByTagName("name")[0]?.textContent?.trim() || "";
+      const plotNo =
+        [...pm.getElementsByTagName("Data")]
+          .find((d) => d.getAttribute("name") === "plotNo")
+          ?.getElementsByTagName("value")[0]?.textContent || "";
+
+      const simpleData = {};
+      for (const sd of pm.getElementsByTagName("SimpleData")) {
+        const key = sd.getAttribute("name");
+        if (key) simpleData[key] = sd.textContent?.trim() ?? "";
+      }
+
+      const lineStrings = pm.getElementsByTagName("LineString");
+      if (lineStrings.length) {
+        const lines = [];
+        for (const ls of lineStrings) {
+          const c = ls.getElementsByTagName("coordinates")[0]?.textContent || "";
+          const coords = parseCoordText(c);
+          if (coords.length >= 2) lines.push(coords);
+        }
+        if (!lines.length) continue;
+        features.push({
+          type: "Feature",
+          properties: {
+            name,
+            ...simpleData,
+            ELEV: simpleData.ELEV != null ? Number(simpleData.ELEV) : null,
+          },
+          geometry:
+            lines.length === 1
+              ? { type: "LineString", coordinates: lines[0] }
+              : { type: "MultiLineString", coordinates: lines },
+        });
+        continue;
+      }
+
+      const coordNodes = pm.getElementsByTagName("coordinates");
+      if (!coordNodes.length) continue;
+
+      const outer = parseCoordText(coordNodes[0].textContent || "");
       if (outer.length < 3) continue;
 
       const inners = [];
@@ -550,15 +606,7 @@
         const innersNodes = polys[0].getElementsByTagName("innerBoundaryIs");
         for (const ib of innersNodes) {
           const c = ib.getElementsByTagName("coordinates")[0]?.textContent || "";
-          const ring = c
-            .trim()
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((pair) => {
-              const [lng, lat] = pair.split(",").map(Number);
-              return [lng, lat];
-            })
-            .filter((pt) => Number.isFinite(pt[0]) && Number.isFinite(pt[1]));
+          const ring = parseCoordText(c);
           if (ring.length >= 3) inners.push(ring);
         }
       }
@@ -572,6 +620,7 @@
           owner: name.includes("—")
             ? name.split("—").slice(1).join("—").trim()
             : "",
+          ...simpleData,
         },
         geometry: {
           type: "Polygon",
@@ -768,12 +817,594 @@
     });
   }
 
+  function setContourStatus(text) {
+    if (el.contourStatus) el.contourStatus.textContent = text;
+  }
+
+  function applyContours() {
+    const vis = state.contourOn ? "visible" : "none";
+    for (const id of [CONTOUR_LAYER, CONTOUR_LABEL]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+    }
+  }
+
+  function bringContoursToFront() {
+    for (const id of [CONTOUR_LAYER, CONTOUR_LABEL]) {
+      if (!map.getLayer(id)) continue;
+      try {
+        map.moveLayer(id);
+      } catch (_) {
+        /* ignore */
+      }
+    }
+  }
+
+  function normalizeContourFeatures(fc) {
+    const features = [];
+    for (const f of fc.features || []) {
+      const geom = f.geometry;
+      if (!geom) continue;
+
+      const elevRaw =
+        f.properties?.ELEV ??
+        f.properties?.elev ??
+        f.properties?.elevation ??
+        f.properties?.Elevation;
+      const elev = Number(elevRaw);
+      const props = {
+        ...(f.properties || {}),
+        ELEV: Number.isFinite(elev) ? elev : null,
+      };
+
+      if (geom.type === "LineString" || geom.type === "MultiLineString") {
+        features.push({ type: "Feature", properties: props, geometry: geom });
+        continue;
+      }
+
+      // Rare: geometry collections from KML
+      if (geom.type === "GeometryCollection") {
+        for (const g of geom.geometries || []) {
+          if (g.type === "LineString" || g.type === "MultiLineString") {
+            features.push({
+              type: "Feature",
+              properties: props,
+              geometry: g,
+            });
+          }
+        }
+      }
+    }
+    return { type: "FeatureCollection", features };
+  }
+
+  function ensureContourLayers(data) {
+    if (!map.getSource(CONTOUR_SOURCE)) {
+      map.addSource(CONTOUR_SOURCE, { type: "geojson", data });
+    } else {
+      map.getSource(CONTOUR_SOURCE).setData(data);
+    }
+
+    if (!map.getLayer(CONTOUR_LAYER)) {
+      map.addLayer({
+        id: CONTOUR_LAYER,
+        type: "line",
+        source: CONTOUR_SOURCE,
+        layout: {
+          visibility: "none",
+          "line-cap": "round",
+          "line-join": "round",
+        },
+        paint: {
+          // Warm elevation ramp: low → high
+          "line-color": [
+            "interpolate",
+            ["linear"],
+            ["coalesce", ["get", "ELEV"], 0],
+            648,
+            "#2ecc71",
+            680,
+            "#f1c40f",
+            710,
+            "#e67e22",
+            740,
+            "#e74c3c",
+            777,
+            "#8e44ad",
+          ],
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            12,
+            0.8,
+            15,
+            1.4,
+            17,
+            2.2,
+            19,
+            3,
+          ],
+          "line-opacity": 0.92,
+        },
+      });
+
+      map.on("mouseenter", CONTOUR_LAYER, () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", CONTOUR_LAYER, () => {
+        map.getCanvas().style.cursor = "";
+      });
+      map.on("click", CONTOUR_LAYER, (e) => {
+        const f = e.features && e.features[0];
+        if (!f) return;
+        const elev = f.properties?.ELEV;
+        const html = `
+          <div class="building-popup">
+            <strong>Contour</strong>
+            <div class="meta">
+              Elevation: ${
+                elev != null && elev !== ""
+                  ? `${escapeHtml(String(elev))} m`
+                  : "—"
+              }
+            </div>
+          </div>
+        `;
+        new maplibregl.Popup({ offset: 8, maxWidth: "200px" })
+          .setLngLat(e.lngLat)
+          .setHTML(html)
+          .addTo(map);
+      });
+    }
+
+    if (!map.getLayer(CONTOUR_LABEL)) {
+      map.addLayer({
+        id: CONTOUR_LABEL,
+        type: "symbol",
+        source: CONTOUR_SOURCE,
+        minzoom: 15,
+        layout: {
+          visibility: "none",
+          "symbol-placement": "line",
+          "text-field": [
+            "case",
+            ["has", "ELEV"],
+            ["concat", ["to-string", ["get", "ELEV"]], " m"],
+            "",
+          ],
+          "text-size": 11,
+          "text-allow-overlap": false,
+          "symbol-spacing": 220,
+        },
+        paint: {
+          "text-color": "#1a1a1a",
+          "text-halo-color": "#ffffff",
+          "text-halo-width": 1.2,
+        },
+      });
+    }
+  }
+
+  async function loadContoursFromKml() {
+    if (state.contourLoaded && map.getSource(CONTOUR_SOURCE)) return true;
+    if (state.contourLoading) return false;
+
+    state.contourLoading = true;
+    setContourStatus("Loading…");
+
+    try {
+      const res = await fetch(CONTOUR_KML_URL);
+      if (!res.ok) throw new Error(`Contour KML HTTP ${res.status}`);
+      const kmlText = await res.text();
+      const raw = parseKmlToGeoJson(kmlText);
+      const data = normalizeContourFeatures(raw);
+      const count = data.features?.length || 0;
+      if (!count) throw new Error("No contour lines found in KML");
+
+      state.contourBounds = computePlotsBounds(data);
+      ensureContourLayers(data);
+      state.contourLoaded = true;
+      setContourStatus(`${count} lines`);
+      return true;
+    } catch (err) {
+      console.error("Failed to load contour KML", err);
+      setContourStatus("Failed");
+      return false;
+    } finally {
+      state.contourLoading = false;
+    }
+  }
+
+  async function setContoursVisible(on) {
+    state.contourOn = on;
+    if (!on) {
+      applyContours();
+      setContourStatus(state.contourLoaded ? "Hidden" : "Off");
+      return;
+    }
+
+    const ok = await loadContoursFromKml();
+    if (!ok) {
+      el.chkContour.checked = false;
+      state.contourOn = false;
+      return;
+    }
+
+    applyContours();
+    bringContoursToFront();
+    if (state.contourBounds) {
+      map.fitBounds(state.contourBounds, {
+        padding: AOI_FIT_PADDING,
+        duration: 900,
+        pitch: map.getPitch(),
+        bearing: map.getBearing(),
+        essential: true,
+        maxZoom: 16.5,
+      });
+    }
+  }
+
   function applyTerrain() {
     ensureTerrainSource();
-    if (state.terrainOn) {
-      map.setTerrain({ source: TERRAIN_SOURCE, exaggeration: 1.2 });
-    } else {
+    if (!state.terrainOn) {
       map.setTerrain(null);
+      return;
+    }
+
+    // Prefer local Subhadra DEM when loaded + enabled
+    if (state.demOn && state.demLoaded && map.getSource(DEM_TERRAIN_SOURCE)) {
+      map.setTerrain({ source: DEM_TERRAIN_SOURCE, exaggeration: 1.35 });
+    } else {
+      map.setTerrain({ source: TERRAIN_SOURCE, exaggeration: 1.2 });
+    }
+  }
+
+  function setDemStatus(text) {
+    if (el.demStatus) el.demStatus.textContent = text;
+  }
+
+  // Lowest band (was bright green) is fully transparent
+  const DEM_GREEN_HIDE_T = 0.22;
+
+  function elevToColor(t) {
+    // Visible ramp starts after the transparent low band: yellow → orange → red → purple
+    const stops = [
+      [0, [241, 196, 15]],
+      [0.35, [230, 126, 34]],
+      [0.65, [231, 76, 60]],
+      [1, [142, 68, 173]],
+    ];
+    for (let i = 0; i < stops.length - 1; i++) {
+      const [t0, c0] = stops[i];
+      const [t1, c1] = stops[i + 1];
+      if (t >= t0 && t <= t1) {
+        const u = (t - t0) / (t1 - t0 || 1);
+        return [
+          Math.round(c0[0] + (c1[0] - c0[0]) * u),
+          Math.round(c0[1] + (c1[1] - c0[1]) * u),
+          Math.round(c0[2] + (c1[2] - c0[2]) * u),
+        ];
+      }
+    }
+    return stops[stops.length - 1][1];
+  }
+
+  function sampleDem(lng, lat, meta) {
+    const { west, south, east, north, width, height, data } = meta;
+    if (lng < west || lng > east || lat < south || lat > north) return null;
+    const x = ((lng - west) / (east - west)) * (width - 1);
+    const y = ((north - lat) / (north - south)) * (height - 1);
+    const x0 = Math.floor(x);
+    const y0 = Math.floor(y);
+    const x1 = Math.min(width - 1, x0 + 1);
+    const y1 = Math.min(height - 1, y0 + 1);
+    const tx = x - x0;
+    const ty = y - y0;
+    const v00 = data[y0 * width + x0];
+    const v10 = data[y0 * width + x1];
+    const v01 = data[y1 * width + x0];
+    const v11 = data[y1 * width + x1];
+    if (![v00, v10, v01, v11].every(Number.isFinite)) return null;
+    return (
+      v00 * (1 - tx) * (1 - ty) +
+      v10 * tx * (1 - ty) +
+      v01 * (1 - tx) * ty +
+      v11 * tx * ty
+    );
+  }
+
+  function encodeTerrarium(elev) {
+    const v = elev + 32768;
+    const r = Math.floor(v / 256);
+    const g = Math.floor(v % 256);
+    const b = Math.floor((v - r * 256 - g) * 256);
+    return [r, g, Math.max(0, Math.min(255, b))];
+  }
+
+  function demOverlayDataUrl(meta, outSize = 256) {
+    const canvas = document.createElement("canvas");
+    canvas.width = outSize;
+    canvas.height = outSize;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(outSize, outSize);
+    const { west, south, east, north, min, max } = meta;
+    const span = max - min || 1;
+
+    for (let row = 0; row < outSize; row++) {
+      const lat = north - ((row + 0.5) / outSize) * (north - south);
+      for (let col = 0; col < outSize; col++) {
+        const lng = west + ((col + 0.5) / outSize) * (east - west);
+        const elev = sampleDem(lng, lat, meta);
+        const i = (row * outSize + col) * 4;
+        if (elev == null) {
+          img.data[i + 3] = 0;
+          continue;
+        }
+        const t = (elev - min) / span;
+        // Hide former bright-green low elevations completely
+        if (t <= DEM_GREEN_HIDE_T) {
+          img.data[i + 3] = 0;
+          continue;
+        }
+        const tVis = (t - DEM_GREEN_HIDE_T) / (1 - DEM_GREEN_HIDE_T);
+        const [r, g, b] = elevToColor(tVis);
+        img.data[i] = r;
+        img.data[i + 1] = g;
+        img.data[i + 2] = b;
+        img.data[i + 3] = 210;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas.toDataURL("image/png");
+  }
+
+  function tileXyzToBBox(z, x, y) {
+    const n = Math.PI - (2 * Math.PI * y) / Math.pow(2, z);
+    const north = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    const n2 = Math.PI - (2 * Math.PI * (y + 1)) / Math.pow(2, z);
+    const south =
+      (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n2) - Math.exp(-n2)));
+    const west = (x / Math.pow(2, z)) * 360 - 180;
+    const east = ((x + 1) / Math.pow(2, z)) * 360 - 180;
+    return { west, south, east, north };
+  }
+
+  function renderTerrariumTile(z, x, y, meta) {
+    const size = 256;
+    const bbox = tileXyzToBBox(z, x, y);
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(size, size);
+
+    // Outside DEM: encode a flat mid elevation so edges don't explode
+    const flat = meta.min;
+    for (let row = 0; row < size; row++) {
+      const lat =
+        bbox.north - ((row + 0.5) / size) * (bbox.north - bbox.south);
+      for (let col = 0; col < size; col++) {
+        const lng = bbox.west + ((col + 0.5) / size) * (bbox.east - bbox.west);
+        let elev = sampleDem(lng, lat, meta);
+        if (elev == null) elev = flat;
+        const [r, g, b] = encodeTerrarium(elev);
+        const i = (row * size + col) * 4;
+        img.data[i] = r;
+        img.data[i + 1] = g;
+        img.data[i + 2] = b;
+        img.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas;
+  }
+
+  function ensureDemProtocol() {
+    if (state.demProtocolReady) return;
+    if (typeof maplibregl.addProtocol !== "function") return;
+
+    maplibregl.addProtocol(DEM_PROTOCOL, (params) => {
+      return new Promise((resolve, reject) => {
+        try {
+          const meta = state.demMeta;
+          if (!meta) {
+            reject(new Error("DEM not loaded"));
+            return;
+          }
+          const url = params.url.replace(`${DEM_PROTOCOL}://`, "");
+          const parts = url.split("/").map(Number);
+          const z = parts[0];
+          const x = parts[1];
+          const y = parts[2];
+          const canvas = renderTerrariumTile(z, x, y, meta);
+          canvas.toBlob((blob) => {
+            if (!blob) {
+              reject(new Error("DEM tile encode failed"));
+              return;
+            }
+            blob.arrayBuffer().then((data) => resolve({ data }));
+          }, "image/png");
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+    state.demProtocolReady = true;
+  }
+
+  function ensureDemMapSources(meta, overlayUrl) {
+    const { west, south, east, north } = meta;
+
+    if (map.getLayer(DEM_OVERLAY_LAYER)) map.removeLayer(DEM_OVERLAY_LAYER);
+    if (map.getSource(DEM_OVERLAY_SOURCE)) map.removeSource(DEM_OVERLAY_SOURCE);
+
+    map.addSource(DEM_OVERLAY_SOURCE, {
+      type: "image",
+      url: overlayUrl,
+      coordinates: [
+        [west, north],
+        [east, north],
+        [east, south],
+        [west, south],
+      ],
+    });
+
+    const beforeId =
+      state.satelliteBeforeId && map.getLayer(state.satelliteBeforeId)
+        ? state.satelliteBeforeId
+        : undefined;
+
+    map.addLayer(
+      {
+        id: DEM_OVERLAY_LAYER,
+        type: "raster",
+        source: DEM_OVERLAY_SOURCE,
+        layout: { visibility: "none" },
+        paint: {
+          "raster-opacity": 0.72,
+          "raster-fade-duration": 0,
+        },
+      },
+      beforeId
+    );
+
+    ensureDemProtocol();
+    if (map.getSource(DEM_TERRAIN_SOURCE)) {
+      try {
+        const terrain = map.getTerrain && map.getTerrain();
+        if (terrain && terrain.source === DEM_TERRAIN_SOURCE) {
+          map.setTerrain(null);
+        }
+      } catch (_) {
+        /* ignore */
+      }
+      map.removeSource(DEM_TERRAIN_SOURCE);
+    }
+    map.addSource(DEM_TERRAIN_SOURCE, {
+      type: "raster-dem",
+      tiles: [`${DEM_PROTOCOL}://{z}/{x}/{y}`],
+      tileSize: 256,
+      maxzoom: 18,
+      encoding: "terrarium",
+      bounds: [west, south, east, north],
+      attribution: "Subhadra DEM",
+    });
+  }
+
+  async function loadDemFromTiff() {
+    if (state.demLoading) return false;
+
+    // Rebuild overlay from cached raster when already loaded
+    if (state.demLoaded && state.demMeta) {
+      const overlayUrl = demOverlayDataUrl(state.demMeta, 256);
+      ensureDemMapSources(state.demMeta, overlayUrl);
+      return true;
+    }
+
+    state.demLoading = true;
+    setDemStatus("Loading…");
+
+    try {
+      if (!window.GeoTIFF) throw new Error("GeoTIFF library missing");
+      const tiff = await GeoTIFF.fromUrl(DEM_URL);
+      const image = await tiff.getImage();
+      const width = image.getWidth();
+      const height = image.getHeight();
+      const bbox = image.getBoundingBox(); // [west, south, east, north]
+      const rasters = await image.readRasters();
+      const data = rasters[0];
+
+      let min = Infinity;
+      let max = -Infinity;
+      for (let i = 0; i < data.length; i++) {
+        const v = data[i];
+        if (!Number.isFinite(v)) continue;
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+
+      const meta = {
+        west: bbox[0],
+        south: bbox[1],
+        east: bbox[2],
+        north: bbox[3],
+        width,
+        height,
+        min,
+        max,
+        data,
+      };
+      state.demMeta = meta;
+
+      const overlayUrl = demOverlayDataUrl(meta, 256);
+      ensureDemMapSources(meta, overlayUrl);
+
+      state.demLoaded = true;
+      setDemStatus(
+        `${width}×${height} · ${Math.round(min)}–${Math.round(max)} m`
+      );
+      return true;
+    } catch (err) {
+      console.error("Failed to load DEM", err);
+      setDemStatus("Failed");
+      return false;
+    } finally {
+      state.demLoading = false;
+    }
+  }
+
+  function applyDemOverlay() {
+    if (!map.getLayer(DEM_OVERLAY_LAYER)) return;
+    map.setLayoutProperty(
+      DEM_OVERLAY_LAYER,
+      "visibility",
+      state.demOn ? "visible" : "none"
+    );
+  }
+
+  async function setDemVisible(on) {
+    state.demOn = on;
+    if (!on) {
+      applyDemOverlay();
+      if (state.mode === "3d") applyTerrain();
+      setDemStatus(state.demLoaded ? "Hidden" : "Off");
+      return;
+    }
+
+    const ok = await loadDemFromTiff();
+    if (!ok) {
+      el.chkDem.checked = false;
+      state.demOn = false;
+      return;
+    }
+
+    applyDemOverlay();
+    if (map.getLayer(DEM_OVERLAY_LAYER)) {
+      try {
+        map.moveLayer(DEM_OVERLAY_LAYER);
+      } catch (_) {
+        /* ignore */
+      }
+    }
+
+    if (state.mode === "3d" && state.terrainOn) applyTerrain();
+
+    const m = state.demMeta;
+    if (m) {
+      map.fitBounds(
+        [
+          [m.west, m.south],
+          [m.east, m.north],
+        ],
+        {
+          padding: AOI_FIT_PADDING,
+          duration: 900,
+          pitch: map.getPitch(),
+          bearing: map.getBearing(),
+          essential: true,
+          maxZoom: 17,
+        }
+      );
     }
   }
 
@@ -1099,6 +1730,11 @@
       bringPlotsToFront();
       applyPlots();
     }
+    if (state.contourOn) {
+      bringContoursToFront();
+      applyContours();
+    }
+    if (state.demOn) applyDemOverlay();
 
     if (state.plotsOn && state.plotsBounds) {
       fitToPlots({
@@ -1119,6 +1755,7 @@
     map.once("idle", () => {
       if (state.buildingsReady) setBuildingsStatus("Ready");
       if (state.plotsOn) bringPlotsToFront();
+      if (state.contourOn) bringContoursToFront();
     });
   }
 
@@ -1174,6 +1811,14 @@
     setPlotsVisible(el.chkPlots.checked);
   });
 
+  el.chkContour.addEventListener("change", () => {
+    setContoursVisible(el.chkContour.checked);
+  });
+
+  el.chkDem.addEventListener("change", () => {
+    setDemVisible(el.chkDem.checked);
+  });
+
   map.on("load", () => {
     findLayerAnchors();
     detectBuildingSource();
@@ -1182,10 +1827,20 @@
     ensureLulc();
     fitToAoi({ duration: 0, pitch: 0, bearing: 0, maxZoom: 18 });
     setPlotsStatus("Off");
+    setContourStatus("Off");
+    setDemStatus("Off");
 
     window.addEventListener("resize", () => map.resize());
   });
 
   // Expose for debugging
-  window.__map3d = { map, state, enter3D, exit3D, setPlotsVisible };
+  window.__map3d = {
+    map,
+    state,
+    enter3D,
+    exit3D,
+    setPlotsVisible,
+    setContoursVisible,
+    setDemVisible,
+  };
 })();
