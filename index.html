@@ -7,6 +7,12 @@
     content="width=device-width, initial-scale=1.0, viewport-fit=cover"
   />
   <title>3D Map Viewer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Manrope:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
   <link
     rel="stylesheet"
     href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
@@ -25,80 +31,223 @@
       ← Back
     </button>
 
-    <aside id="panel" class="panel visible" aria-label="Map controls">
-      <h2>Map layers</h2>
-
-      <div class="status-row" id="buildings-row">
-        <span class="status-left">
-          <span class="spinner" id="buildings-spinner" aria-hidden="true"></span>
-          Buildings
-        </span>
-        <span id="buildings-status">2D</span>
-      </div>
-
-      <label class="toggle">
-        <input id="chk-plots" type="checkbox" />
-        Plots
-      </label>
-      <div class="status-row plots-status-row">
-        <span>Plots data</span>
-        <span id="plots-status">Off</span>
-      </div>
-
-      <label class="toggle">
-        <input id="chk-contour" type="checkbox" />
-        Contour
-      </label>
-      <div class="status-row plots-status-row">
-        <span>Contour data</span>
-        <span id="contour-status">Off</span>
-      </div>
-
-      <label class="toggle">
-        <input id="chk-dem" type="checkbox" />
-        DEM
-      </label>
-      <div class="status-row plots-status-row">
-        <span>DEM data</span>
-        <span id="dem-status">Off</span>
-      </div>
-
-      <label class="toggle">
-        <input id="chk-lulc" type="checkbox" />
-        LULC
-      </label>
-
-      <label class="toggle">
-        <input id="chk-satellite" type="checkbox" />
-        Satellite
-      </label>
-
-      <label class="toggle">
-        <input id="chk-terrain" type="checkbox" checked />
-        Terrain
-      </label>
-
-      <div id="lulc-legend" class="lulc-legend" hidden>
-        <div class="lulc-legend-title">ESA / Esri 10m · 2023</div>
-        <div class="lulc-legend-grid">
-          <span><i style="background:#1A5BAB"></i>Water</span>
-          <span><i style="background:#358221"></i>Trees</span>
-          <span><i style="background:#A7DC11"></i>Grass</span>
-          <span><i style="background:#87D19E"></i>Flooded</span>
-          <span><i style="background:#FFDB5C"></i>Crops</span>
-          <span><i style="background:#EECFA8"></i>Scrub</span>
-          <span><i style="background:#ED022A"></i>Built</span>
-          <span><i style="background:#EDE9E4"></i>Bare</span>
-          <span><i style="background:#C6AD8D"></i>Rangeland</span>
-          <span><i style="background:#C8C8C8"></i>Clouds</span>
+    <!-- Full Subhadra Mural Explorer chrome (tabs + plot / region / tour / kiosk) -->
+    <header id="site-toolbar" class="site-toolbar" hidden>
+      <div class="site-toolbar-brand">
+        <button type="button" id="site-exit" class="site-exit">← Sites</button>
+        <div class="site-toolbar-copy">
+          <span class="site-toolbar-kicker">Subhadra Estates</span>
+          <span class="site-toolbar-title" id="site-toolbar-title"></span>
         </div>
       </div>
+      <nav class="site-tabs" aria-label="Explorer views">
+        <button type="button" data-xtab="plot" aria-pressed="true">Find a plot</button>
+        <button type="button" data-xtab="region" aria-pressed="false" id="xtab-region">Around the site</button>
+        <button type="button" data-xtab="tour" aria-pressed="false" id="xtab-tour">Fly over</button>
+        <button type="button" id="site-kiosk" aria-pressed="false">Kiosk mode</button>
+      </nav>
+    </header>
+
+    <div id="xview-plot" class="xview on" hidden>
+      <form class="site-find" id="site-find">
+        <label class="site-find-label" for="site-plot-num">Plot</label>
+        <input
+          type="number"
+          id="site-plot-num"
+          min="1"
+          inputmode="numeric"
+          placeholder="e.g. 12"
+          aria-label="Plot number"
+        />
+        <button type="submit">Show plot</button>
+        <button type="button" id="site-prev">Previous</button>
+        <button type="button" id="site-next">Next</button>
+        <span class="site-find-sep" aria-hidden="true"></span>
+        <button type="button" id="site-zin">Zoom in</button>
+        <button type="button" id="site-zout">Zoom out</button>
+      </form>
+    </div>
+
+    <aside id="site-detail" class="site-detail" hidden aria-label="Selected plot details">
+      <div id="site-pinfo" class="site-pinfo" aria-live="polite">
+        <p class="site-pinfo-empty">Tap a plot on the plan.</p>
+      </div>
+      <div id="allotment-legend" class="allotment-legend" hidden>
+        <div class="legend-title">Allotment</div>
+        <div class="allotment-legend-grid" id="allotment-legend-grid"></div>
+      </div>
+    </aside>
+
+    <main id="xview-region" class="xview xview-region" hidden>
+      <section class="xstage">
+        <div class="site-find">
+          <button type="button" data-rmap="marks" aria-pressed="true">Landmarks</button>
+          <button type="button" data-rmap="dist" aria-pressed="false">Distances</button>
+        </div>
+        <svg id="rmap" viewBox="0 0 1920 1080" aria-label="Schematic regional map. Tap a marker.">
+          <image id="rimg" width="1920" height="1080"></image>
+          <g id="rpins"></g>
+        </svg>
+      </section>
+      <aside id="rinfo" class="site-detail site-detail--inline" aria-live="polite"></aside>
+    </main>
+
+    <main id="xview-tour" class="xview xview-tour" hidden>
+      <section class="xstage">
+        <div class="site-find">
+          <button type="button" id="tour-play" aria-pressed="false">Play</button>
+          <button type="button" id="tour-prev">Previous</button>
+          <button type="button" id="tour-next">Next</button>
+          <span class="note" id="tour-count"></span>
+        </div>
+        <div class="screen" id="tour-screen"><p id="tour-cap"></p></div>
+      </section>
+    </main>
+
+    <div id="attract" role="button" tabindex="0" aria-label="Touch to explore">
+      <div>
+        <h2>Subhadra Mural</h2>
+        <p>Touch to explore</p>
+      </div>
+    </div>
+
+    <aside id="panel" class="panel visible" aria-label="Map controls">
+      <header class="panel-header">
+        <h2>Map layers</h2>
+        <div class="status-row status-row--compact" id="buildings-row">
+          <span class="status-left">
+            <span class="spinner" id="buildings-spinner" aria-hidden="true"></span>
+            Buildings
+          </span>
+          <span class="status-pill" id="buildings-status">2D</span>
+        </div>
+      </header>
+
+      <section class="panel-section">
+        <div class="panel-section-head">
+          <span class="panel-section-title">Sites</span>
+          <span class="status-pill status-pill--muted" id="layout-status">None</span>
+        </div>
+
+        <div id="sites-list" class="sites-list" role="list">
+          <button
+            type="button"
+            class="site-btn"
+            id="site-btn-site1"
+            data-site-id="site1"
+            aria-pressed="false"
+          >
+            <span class="site-btn-name">Site 1</span>
+            <span class="site-btn-meta">Subhadra Mural</span>
+          </button>
+          <button
+            type="button"
+            class="site-btn"
+            id="site-btn-site2"
+            data-site-id="site2"
+            aria-pressed="false"
+          >
+            <span class="site-btn-name">Site 2</span>
+            <span class="site-btn-meta">Subhadra Tranquill</span>
+          </button>
+        </div>
+
+        <div id="layout-legend" class="legend" hidden>
+          <div class="legend-title">Layout key</div>
+          <div class="legend-grid">
+            <span><i style="background:#efe2c3"></i>Plots</span>
+            <span><i style="background:#a8a8a8"></i>Road</span>
+            <span><i style="background:#4caf50"></i>Open space</span>
+            <span><i style="background:#66bb6a"></i>Amenity</span>
+            <span><i style="background:#4fc3f7"></i>Waterlogged</span>
+            <span><i style="background:#e53935"></i>Site entry</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <div class="panel-section-head">
+          <span class="panel-section-title">Data layers</span>
+        </div>
+
+        <div class="layer-list">
+          <label class="layer-row">
+            <span class="layer-main">
+              <input id="chk-plots" type="checkbox" />
+              <span class="layer-label">Village plots</span>
+            </span>
+            <span class="status-pill status-pill--muted" id="plots-status">Off</span>
+          </label>
+
+          <label class="layer-row">
+            <span class="layer-main">
+              <input id="chk-contour" type="checkbox" />
+              <span class="layer-label">Contour</span>
+            </span>
+            <span class="status-pill status-pill--muted" id="contour-status">Off</span>
+          </label>
+
+          <label class="layer-row">
+            <span class="layer-main">
+              <input id="chk-dem" type="checkbox" />
+              <span class="layer-label">DEM</span>
+            </span>
+            <span class="status-pill status-pill--muted" id="dem-status">Off</span>
+          </label>
+
+          <label class="layer-row">
+            <span class="layer-main">
+              <input id="chk-lulc" type="checkbox" />
+              <span class="layer-label">LULC</span>
+            </span>
+          </label>
+        </div>
+
+        <div id="lulc-legend" class="legend" hidden>
+          <div class="legend-title">ESA / Esri 10m · 2023</div>
+          <div class="legend-grid legend-grid--dense">
+            <span><i style="background:#1A5BAB"></i>Water</span>
+            <span><i style="background:#358221"></i>Trees</span>
+            <span><i style="background:#A7DC11"></i>Grass</span>
+            <span><i style="background:#87D19E"></i>Flooded</span>
+            <span><i style="background:#FFDB5C"></i>Crops</span>
+            <span><i style="background:#EECFA8"></i>Scrub</span>
+            <span><i style="background:#ED022A"></i>Built</span>
+            <span><i style="background:#EDE9E4"></i>Bare</span>
+            <span><i style="background:#C6AD8D"></i>Rangeland</span>
+            <span><i style="background:#C8C8C8"></i>Clouds</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-section panel-section--last">
+        <div class="panel-section-head">
+          <span class="panel-section-title">Basemap</span>
+        </div>
+
+        <div class="layer-list">
+          <label class="layer-row">
+            <span class="layer-main">
+              <input id="chk-satellite" type="checkbox" checked />
+              <span class="layer-label">Satellite</span>
+            </span>
+          </label>
+
+          <label class="layer-row">
+            <span class="layer-main">
+              <input id="chk-terrain" type="checkbox" checked />
+              <span class="layer-label">Terrain</span>
+            </span>
+          </label>
+        </div>
+      </section>
     </aside>
   </div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+  <script src="explorer.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -27,7 +27,123 @@
   const DEM_OVERLAY_LAYER = "subhadra-dem-overlay-layer";
   const DEM_TERRAIN_SOURCE = "subhadra-dem-terrain";
   const DEM_PROTOCOL = "subhadradem";
+  // Multi-site registry — add more entries here later (site2, site3, …)
+  const SITES = [
+    {
+      id: "site1",
+      label: "Site 1",
+      subtitle: "Subhadra Mural",
+      url: "site 1/mural-layout.geojson",
+      metaUrl: "site 1/plot-meta.json",
+      allotmentUrl: "site 1/allotment.json",
+      explorer: true,
+    },
+    {
+      id: "site2",
+      label: "Site 2",
+      subtitle: "Subhadra Tranquill",
+      url: "site 2/layout.geojson",
+      explorer: false,
+    },
+  ];
 
+  const ALLOTMENT_DEFAULT = {
+    labels: {
+      reservation: "Reservation for Villa",
+      existing_villa: "Existing Villa",
+      sold_out: "Sold out",
+      not_for_sale: "Not for Sale",
+      available: "Available",
+    },
+    colors: {
+      reservation: "#ff2d95",
+      existing_villa: "#9a6bb0",
+      sold_out: "#e53935",
+      not_for_sale: "#2ec4ff",
+      available: "#efe2c3",
+    },
+    plots: {},
+  };
+
+  const LAYOUT_SOURCE = "mural-layout";
+  const LAYOUT_LABEL_SOURCE = "mural-layout-label-pts";
+  const LAYOUT_SHADOW = "mural-layout-shadow";
+  const LAYOUT_FILL = "mural-layout-fill";
+  const LAYOUT_LINE = "mural-layout-line";
+  const LAYOUT_HIGHLIGHT = "mural-layout-highlight";
+  const LAYOUT_BOUNDARY = "mural-layout-boundary";
+  const LAYOUT_LABEL = "mural-layout-label";
+  const LAYOUT_LABEL_ZONE = "mural-layout-label-zone";
+  const LAYOUT_EXTRUSION = "mural-layout-extrusion";
+  const EXPLORER_GOLD = "#ffc828";
+  const EXPLORER_GOLD_STROKE = "#ffffff";
+  // Plot fills use allotment status when present (Site 1), else cream
+  const LAYOUT_COLOR = [
+    "case",
+    ["==", ["get", "category"], "plot"],
+    [
+      "match",
+      ["get", "allotment"],
+      "reservation",
+      "#ff2d95",
+      "existing_villa",
+      "#9a6bb0",
+      "sold_out",
+      "#e53935",
+      "not_for_sale",
+      "#2ec4ff",
+      "#efe2c3",
+    ],
+    [
+      "match",
+      ["get", "category"],
+      "road",
+      "#a8a8a8",
+      "open_space",
+      "#4caf50",
+      "amenity",
+      "#66bb6a",
+      "entrance",
+      "#e53935",
+      "waterlogged",
+      "#4fc3f7",
+      "boundary",
+      "#222222",
+      "#d6d3d1",
+    ],
+  ];
+  const LAYOUT_LINE_COLOR = [
+    "case",
+    ["==", ["get", "category"], "plot"],
+    [
+      "match",
+      ["get", "allotment"],
+      "reservation",
+      "#c2185b",
+      "existing_villa",
+      "#6a4a7a",
+      "sold_out",
+      "#b71c1c",
+      "not_for_sale",
+      "#0288a7",
+      "#1a1a1a",
+    ],
+    [
+      "match",
+      ["get", "category"],
+      "road",
+      "#4b5563",
+      "entrance",
+      "#b71c1c",
+      "open_space",
+      "#2e7d32",
+      "amenity",
+      "#33691e",
+      "waterlogged",
+      "#0277bd",
+      "#1a1a1a",
+    ],
+  ];
   const LULC_MOSAIC = encodeURIComponent(
     JSON.stringify({
       mosaicMethod: "esriMosaicAttribute",
@@ -123,15 +239,17 @@
   ];
   const DEFAULT_ZOOM_2D = 17;
   const VIEW_3D = {
-    pitch: 59,
+    pitch: 48,
     bearing: -19,
+    // Keep camera pulled back so terrain + pitch don't clip underground (black screen)
+    maxZoom: 15.6,
   };
   const AOI_FIT_PADDING = { top: 72, bottom: 120, left: 48, right: 48 };
 
   const state = {
     mode: "2d",
     terrainOn: true,
-    satelliteOn: false,
+    satelliteOn: true,
     lulcOn: false,
     plotsOn: false,
     plotsBounds: null,
@@ -146,6 +264,22 @@
     demLoaded: false,
     demMeta: null, // { west, south, east, north, width, height, min, max, data }
     demProtocolReady: false,
+    layoutOn: false,
+    layoutLoading: false,
+    layoutLoaded: false,
+    layoutBounds: null,
+    layoutHandlersBound: false,
+    layoutData: null,
+    layoutGroundReady: false,
+    selectedLayoutFid: null,
+    selectedPlotNo: null,
+    sitePlotIndex: [], // sorted plot numbers for active site
+    sitePlotByNo: {}, // plotNo -> feature
+    sitePlotMeta: {}, // plotNo -> { a, rw, f } from explorer
+    siteAllotment: { ...ALLOTMENT_DEFAULT },
+    siteExplorerZoom: 1,
+    activeSiteId: null,
+    siteCache: {}, // id -> { data, bounds, meta, allotment }
     firstOverlayId: null,
     satelliteBeforeId: null,
     buildingSourceId: null,
@@ -169,12 +303,29 @@
     chkPlots: document.getElementById("chk-plots"),
     chkContour: document.getElementById("chk-contour"),
     chkDem: document.getElementById("chk-dem"),
+    sitesList: document.getElementById("sites-list"),
     plotsStatus: document.getElementById("plots-status"),
     contourStatus: document.getElementById("contour-status"),
     demStatus: document.getElementById("dem-status"),
+    layoutStatus: document.getElementById("layout-status"),
+    layoutLegend: document.getElementById("layout-legend"),
     lulcLegend: document.getElementById("lulc-legend"),
     buildingsStatus: document.getElementById("buildings-status"),
     buildingsSpinner: document.getElementById("buildings-spinner"),
+    app: document.getElementById("app"),
+    siteToolbar: document.getElementById("site-toolbar"),
+    siteDetail: document.getElementById("site-detail"),
+    siteExit: document.getElementById("site-exit"),
+    siteToolbarTitle: document.getElementById("site-toolbar-title"),
+    siteFind: document.getElementById("site-find"),
+    sitePlotNum: document.getElementById("site-plot-num"),
+    sitePrev: document.getElementById("site-prev"),
+    siteNext: document.getElementById("site-next"),
+    siteZin: document.getElementById("site-zin"),
+    siteZout: document.getElementById("site-zout"),
+    sitePinfo: document.getElementById("site-pinfo"),
+    allotmentLegend: document.getElementById("allotment-legend"),
+    allotmentLegendGrid: document.getElementById("allotment-legend-grid"),
   };
 
   const map = new maplibregl.Map({
@@ -184,7 +335,7 @@
     zoom: DEFAULT_ZOOM_2D,
     pitch: 0,
     bearing: 0,
-    maxPitch: 85,
+    maxPitch: 68,
     attributionControl: false,
     hash: false,
   });
@@ -424,6 +575,7 @@
       id: "aoi-subhadra-fill",
       type: "fill",
       source: "aoi-subhadra",
+      layout: { visibility: "none" },
       paint: {
         "fill-color": "#2ec4d6",
         "fill-opacity": 0.08,
@@ -434,12 +586,21 @@
       id: "aoi-subhadra-outline",
       type: "line",
       source: "aoi-subhadra",
+      layout: { visibility: "none" },
       paint: {
         "line-color": "#2ec4d6",
         "line-width": 2,
         "line-opacity": 0.9,
       },
     });
+  }
+
+  function applyAoiVisibility() {
+    // Site 1 AOI ring only — other sites use their own layout bounds
+    const vis = state.activeSiteId === "site1" ? "visible" : "none";
+    for (const id of ["aoi-subhadra-fill", "aoi-subhadra-outline"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+    }
   }
 
   function setPlotsStatus(text) {
@@ -1044,6 +1205,1177 @@
     }
   }
 
+  function setLayoutStatus(text) {
+    if (el.layoutStatus) el.layoutStatus.textContent = text;
+  }
+
+  function ringCentroid(ring) {
+    if (!ring || !ring.length) return null;
+    let x = 0;
+    let y = 0;
+    let n = 0;
+    for (const c of ring) {
+      if (!c || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) continue;
+      x += c[0];
+      y += c[1];
+      n += 1;
+    }
+    return n ? [x / n, y / n] : null;
+  }
+
+  function featureBounds(feature) {
+    const b = new maplibregl.LngLatBounds();
+    const walk = (coords) => {
+      if (!coords) return;
+      if (typeof coords[0] === "number") {
+        b.extend(coords);
+        return;
+      }
+      for (const c of coords) walk(c);
+    };
+    walk(feature.geometry && feature.geometry.coordinates);
+    return b.isEmpty() ? null : b;
+  }
+
+  function prepareLayoutData(data) {
+    const allotPlots = state.siteAllotment?.plots || {};
+    const features = (data.features || []).map((f, i) => {
+      const props = { ...(f.properties || {}) };
+      const fid =
+        props.fid != null
+          ? String(props.fid)
+          : props.plotNo
+            ? `p-${props.plotNo}-${i}`
+            : `f-${i}`;
+      props.fid = fid;
+      if (props.category === "plot" && props.plotNo != null) {
+        const key = String(props.plotNo).replace(/\s+/g, "");
+        props.allotment = allotPlots[key] || "available";
+      }
+      return {
+        ...f,
+        id: fid,
+        properties: props,
+      };
+    });
+    return { ...data, features };
+  }
+
+  function buildPlotLabelPoints(data) {
+    const features = [];
+    for (const f of data.features || []) {
+      const p = f.properties || {};
+      if (p.category !== "plot" || !p.plotNo) continue;
+      if (!f.geometry || f.geometry.type !== "Polygon") continue;
+      const c = ringCentroid(f.geometry.coordinates[0]);
+      if (!c) continue;
+      features.push({
+        type: "Feature",
+        id: p.fid,
+        properties: { ...p },
+        geometry: { type: "Point", coordinates: c },
+      });
+    }
+    return { type: "FeatureCollection", features };
+  }
+
+  function indexSitePlots(data) {
+    const byNo = {};
+    for (const f of data.features || []) {
+      const p = f.properties || {};
+      if (p.category !== "plot" || !p.plotNo) continue;
+      const key = String(p.plotNo).replace(/\s+/g, "");
+      if (!byNo[key]) byNo[key] = f;
+    }
+    const index = Object.keys(byNo).sort((a, b) => {
+      const na = parseFloat(a);
+      const nb = parseFloat(b);
+      if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+      return String(a).localeCompare(String(b), undefined, { numeric: true });
+    });
+    state.sitePlotByNo = byNo;
+    state.sitePlotIndex = index;
+    if (el.sitePlotNum) {
+      el.sitePlotNum.max = index.length ? Math.max(...index.map((n) => +n || 1)) : 1;
+      el.sitePlotNum.placeholder = index.length
+        ? `Plot 1–${index[index.length - 1]}`
+        : "Plot no.";
+    }
+  }
+
+  function explorerRow(k, v, wait) {
+    return `<dt>${k}</dt><dd${wait ? ' class="wait"' : ""}>${v}</dd>`;
+  }
+
+  function projectRingToSvg(ring, west, south, east, north, pad, w, h) {
+    const dx = east - west || 1;
+    const dy = north - south || 1;
+    return ring
+      .map((c) => {
+        const x = pad + ((c[0] - west) / dx) * (w - pad * 2);
+        const y = pad + ((north - c[1]) / dy) * (h - pad * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+  }
+
+  function projectIso(lng, lat, west, south, east, north, W, H) {
+    const dx = east - west || 1;
+    const dy = north - south || 1;
+    const u = (lng - west) / dx;
+    const v = (north - lat) / dy;
+    // Soft isometric tilt so Site 2 close-ups read like Site 1 media cards
+    const x = 36 + u * (W - 72) + (v - 0.5) * 28;
+    const y = 42 + v * (H - 92) * 0.78 + u * 18;
+    return [x, y];
+  }
+
+  function ringToIsoPoints(ring, west, south, east, north, W, H) {
+    return ring
+      .map((c) => {
+        const [x, y] = projectIso(c[0], c[1], west, south, east, north, W, H);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+  }
+
+  function buildPlotPreviewSvg(selectedFeature) {
+    const data = state.layoutData;
+    if (!data || !selectedFeature || selectedFeature.geometry?.type !== "Polygon") {
+      return "";
+    }
+    const W = 640;
+    const H = 480;
+    const selRing = selectedFeature.geometry.coordinates[0];
+    let minLng = Infinity;
+    let minLat = Infinity;
+    let maxLng = -Infinity;
+    let maxLat = -Infinity;
+    for (const c of selRing) {
+      minLng = Math.min(minLng, c[0]);
+      minLat = Math.min(minLat, c[1]);
+      maxLng = Math.max(maxLng, c[0]);
+      maxLat = Math.max(maxLat, c[1]);
+    }
+    const span = Math.max(maxLng - minLng, maxLat - minLat) * 4.2 || 0.001;
+    const cx = (minLng + maxLng) / 2;
+    const cy = (minLat + maxLat) / 2;
+    const west = cx - span / 2;
+    const east = cx + span / 2;
+    const south = cy - span / 2;
+    const north = cy + span / 2;
+    const selFid = String(
+      selectedFeature.properties?.fid ?? selectedFeature.id ?? ""
+    );
+    const selPlotNo = String(selectedFeature.properties?.plotNo ?? "");
+    const roads = [];
+    const others = [];
+    const plots = [];
+    let selectedPoly = "";
+    for (const f of data.features || []) {
+      if (!f.geometry || f.geometry.type !== "Polygon") continue;
+      const ring = f.geometry.coordinates[0];
+      const pts = ringToIsoPoints(ring, west, south, east, north, W, H);
+      const cat = f.properties?.category || "plot";
+      const fid = String(f.properties?.fid ?? f.id ?? "");
+      const plotNo = String(f.properties?.plotNo ?? "");
+      const isSel =
+        (selFid && fid === selFid) ||
+        (cat === "plot" && selPlotNo && plotNo === selPlotNo);
+      if (isSel) {
+        selectedPoly = pts;
+        continue;
+      }
+      if (cat === "road") roads.push(pts);
+      else if (cat === "plot") plots.push(pts);
+      else others.push({ pts, cat });
+    }
+    const parts = [
+      `<rect class="pv-ground" x="0" y="0" width="${W}" height="${H}"></rect>`,
+      `<ellipse class="pv-shade" cx="${W * 0.52}" cy="${H * 0.78}" rx="${W * 0.42}" ry="${H * 0.14}"></ellipse>`,
+    ];
+    for (const pts of roads) {
+      parts.push(`<polygon class="pv-road" points="${pts}"></polygon>`);
+    }
+    for (const o of others) {
+      const cls =
+        o.cat === "waterlogged"
+          ? "pv-water"
+          : o.cat === "open_space" || o.cat === "amenity"
+            ? "pv-park"
+            : "pv-other";
+      parts.push(`<polygon class="${cls}" points="${o.pts}"></polygon>`);
+    }
+    for (const pts of plots) {
+      parts.push(`<polygon class="pv-plot" points="${pts}"></polygon>`);
+    }
+    if (selectedPoly) {
+      // Extrusion face for a light 3D lift (Site 1 close-up feel)
+      const lifted = selectedPoly
+        .split(" ")
+        .map((pair) => {
+          const [x, y] = pair.split(",").map(Number);
+          return `${(x + 5).toFixed(1)},${(y - 10).toFixed(1)}`;
+        })
+        .join(" ");
+      parts.push(`<polygon class="pv-sel-side" points="${selectedPoly}"></polygon>`);
+      parts.push(`<polygon class="pv-plot is-sel" points="${lifted}"></polygon>`);
+      selectedPoly = lifted;
+    }
+    const sc = ringCentroid(selRing);
+    let labelX = W / 2;
+    let labelY = H / 2;
+    if (sc) {
+      [labelX, labelY] = projectIso(sc[0], sc[1], west, south, east, north, W, H);
+      labelX += 5;
+      labelY -= 10;
+    }
+    const plotNo = selectedFeature.properties?.plotNo || "";
+    const calloutY = Math.max(48, labelY - 58);
+    parts.push(
+      `<line class="pv-leader" x1="${labelX.toFixed(1)}" y1="${labelY.toFixed(1)}" x2="${labelX.toFixed(1)}" y2="${calloutY.toFixed(1)}"></line>`,
+      `<circle class="pv-pin" cx="${labelX.toFixed(1)}" cy="${labelY.toFixed(1)}" r="5"></circle>`,
+      `<rect class="pv-callout" x="${(labelX - 40).toFixed(1)}" y="${(calloutY - 18).toFixed(1)}" width="80" height="28" rx="8"></rect>`,
+      `<text class="pv-callout-text" x="${labelX.toFixed(1)}" y="${(calloutY + 2).toFixed(1)}">Plot ${escapeHtml(String(plotNo))}</text>`
+    );
+    return `<div class="site-media"><div class="site-preview site-preview--closeup"><svg viewBox="0 0 ${W} ${H}" aria-label="Plot ${escapeHtml(String(plotNo))} close-up">${parts.join("")}</svg></div></div>`;
+  }
+
+  function closeUpImgHtml(key, alt) {
+    const url =
+      typeof window.SiteExplorer?.closeUpUrl === "function"
+        ? window.SiteExplorer.closeUpUrl(key)
+        : null;
+    if (!url) return "";
+    return `<div class="site-media"><img class="site-closeup" src="${escapeHtml(
+      url
+    )}" alt="${escapeHtml(alt || "")}" loading="lazy"></div>`;
+  }
+
+  function renderSitePinfo(feature) {
+    if (!el.sitePinfo) return;
+    if (!feature) {
+      el.sitePinfo.innerHTML =
+        '<p class="site-pinfo-empty">Tap a plot on the plan.</p>';
+      return;
+    }
+    const p = feature.properties || {};
+    const cat = p.category || "plot";
+    if (cat === "plot") {
+      const plotKey = String(p.plotNo || "");
+      const fromExplorer =
+        typeof window.SiteExplorer?.getPlotMeta === "function"
+          ? window.SiteExplorer.getPlotMeta(plotKey)
+          : null;
+      const meta = {
+        ...(state.sitePlotMeta[plotKey] || {}),
+        ...(fromExplorer || {}),
+      };
+      const areaRaw =
+        meta.a != null ? meta.a : parseFloat(p.area);
+      const m = Number.isFinite(areaRaw)
+        ? Math.round(Number(areaRaw) / 5) * 5
+        : null;
+      const ft =
+        m != null ? Math.round((m * 10.7639) / 10) * 10 : null;
+      const rw = meta.rw != null ? `${meta.rw} m` : null;
+      const faces = meta.f || null;
+      const allotKey = p.allotment || state.siteAllotment?.plots?.[plotKey] || "available";
+      const allotLabel =
+        state.siteAllotment?.labels?.[allotKey] || allotKey;
+      const legal =
+        explorerRow("Layout sanction", "to be added", true) +
+        explorerRow("RERA number", "to be added", true) +
+        explorerRow("Land record (7/12)", "to be added", true) +
+        explorerRow("Measured on ground", "after survey", true);
+      const media =
+        closeUpImgHtml(
+          plotKey,
+          `3D close-up with plot ${plotKey} highlighted`
+        ) || buildPlotPreviewSvg(feature);
+      const showAllot = Object.keys(state.siteAllotment?.plots || {}).length > 0;
+      el.sitePinfo.innerHTML = `
+        <h2>Plot ${escapeHtml(plotKey)}</h2>
+        ${media}
+        <dl>
+          ${
+            showAllot
+              ? explorerRow("Allotment", escapeHtml(allotLabel))
+              : ""
+          }
+          ${
+            m != null
+              ? explorerRow("Size, estimated", `about ${m} m²`)
+              : explorerRow("Size, estimated", "to be added", true)
+          }
+          ${
+            ft != null
+              ? explorerRow(
+                  "In square feet",
+                  `about ${ft.toLocaleString("en-IN")}`
+                )
+              : explorerRow("In square feet", "to be added", true)
+          }
+          ${
+            rw
+              ? explorerRow("Road in front", rw)
+              : explorerRow("Road in front", "to be added", true)
+          }
+          ${
+            faces
+              ? explorerRow("Faces", escapeHtml(faces))
+              : explorerRow("Faces", "to be added", true)
+          }
+        </dl>
+        <dl>${legal}</dl>
+        <p class="note">Estimates come from the drawing. The sanctioned plan and survey govern.</p>
+      `;
+      return;
+    }
+
+    const parcelKey =
+      typeof window.SiteExplorer?.parcelKeyFromFeature === "function"
+        ? window.SiteExplorer.parcelKeyFromFeature(feature)
+        : null;
+    const parcel =
+      parcelKey && typeof window.SiteExplorer?.getParcel === "function"
+        ? window.SiteExplorer.getParcel(parcelKey)
+        : null;
+    if (parcel) {
+      el.sitePinfo.innerHTML = `
+        <h2>${escapeHtml(parcel.t)}</h2>
+        ${closeUpImgHtml(parcelKey, `3D view of ${parcel.t}`)}
+        <p${parcel.warn ? ' class="warn"' : ""}>${escapeHtml(parcel.d)}</p>
+      `;
+      return;
+    }
+
+    const titleMap = {
+      road: "Internal road",
+      open_space: "Open space",
+      amenity: "Amenity plot",
+      entrance: "Site entry",
+      waterlogged: "Waterlogged area",
+    };
+    el.sitePinfo.innerHTML = `
+      <h2>${escapeHtml(p.name || titleMap[cat] || "Feature")}</h2>
+      <dl>
+        ${explorerRow("Type", titleMap[cat] || cat)}
+        ${
+          p.area
+            ? explorerRow("Detail", escapeHtml(String(p.area)))
+            : explorerRow("Detail", "to be added", true)
+        }
+      </dl>
+      <p class="note">Tap a numbered plot for full plot details.</p>
+    `;
+  }
+
+  async function setSiteExplorerVisible(on) {
+    if (el.app) el.app.classList.toggle("site-mode", !!on);
+    if (el.siteToolbar) el.siteToolbar.hidden = !on;
+    if (el.siteDetail) el.siteDetail.hidden = !on;
+    if (!on && el.sitePinfo) {
+      el.sitePinfo.innerHTML =
+        '<p class="site-pinfo-empty">Tap a plot on the plan.</p>';
+    }
+    const site = getSiteById(state.activeSiteId);
+    if (el.siteToolbarTitle) {
+      el.siteToolbarTitle.textContent =
+        on && site ? site.subtitle || site.label : "";
+    }
+    if (window.SiteExplorer?.setEnabled) {
+      await window.SiteExplorer.setEnabled(!!on, {
+        fullExplorer: !!(site && site.explorer),
+        title: site ? site.subtitle || site.label : "Subhadra Estates",
+      });
+    }
+    requestAnimationFrame(() => {
+      try {
+        map.resize();
+      } catch (_) {
+        /* ignore */
+      }
+    });
+  }
+
+  function clearLayoutSelection() {
+    if (state.selectedLayoutFid != null && map.getSource(LAYOUT_SOURCE)) {
+      try {
+        map.setFeatureState(
+          { source: LAYOUT_SOURCE, id: state.selectedLayoutFid },
+          { selected: false }
+        );
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    if (state.selectedLayoutFid != null && map.getSource(LAYOUT_LABEL_SOURCE)) {
+      try {
+        map.setFeatureState(
+          { source: LAYOUT_LABEL_SOURCE, id: state.selectedLayoutFid },
+          { selected: false }
+        );
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    state.selectedLayoutFid = null;
+    state.selectedPlotNo = null;
+  }
+
+  function selectLayoutFeature(fid) {
+    if (fid == null || fid === "") return;
+    const id = String(fid);
+    if (state.selectedLayoutFid === id) return;
+    clearLayoutSelection();
+    state.selectedLayoutFid = id;
+    try {
+      map.setFeatureState({ source: LAYOUT_SOURCE, id }, { selected: true });
+    } catch (err) {
+      console.warn("selectLayoutFeature", err);
+    }
+    if (map.getSource(LAYOUT_LABEL_SOURCE)) {
+      try {
+        map.setFeatureState(
+          { source: LAYOUT_LABEL_SOURCE, id },
+          { selected: true }
+        );
+      } catch (_) {
+        /* ignore */
+      }
+    }
+  }
+
+  function focusPlotGeometry(feature, zoomBoost) {
+    const bounds = featureBounds(feature);
+    if (!bounds) return;
+    const pad = { top: 72, bottom: 72, left: 72, right: 72 };
+    map.fitBounds(bounds, {
+      padding: pad,
+      duration: 700,
+      maxZoom: Math.min(18.5, 16.8 + (zoomBoost || 0)),
+      pitch: map.getPitch(),
+      bearing: map.getBearing(),
+      essential: true,
+    });
+  }
+
+  function showPlot(plotNo, opts = {}) {
+    const key = String(plotNo).replace(/\s+/g, "");
+    const feature = state.sitePlotByNo[key];
+    if (!feature) return false;
+    const fid = feature.properties && feature.properties.fid;
+    selectLayoutFeature(fid);
+    state.selectedPlotNo = key;
+    if (el.sitePlotNum) el.sitePlotNum.value = key;
+    renderSitePinfo(feature);
+    if (opts.fly !== false) {
+      const boost = Math.max(0, Math.log2(state.siteExplorerZoom || 1));
+      focusPlotGeometry(feature, boost);
+    }
+    return true;
+  }
+
+  function stepSitePlot(dir) {
+    const list = state.sitePlotIndex;
+    if (!list.length) return;
+    let i = list.indexOf(String(state.selectedPlotNo));
+    if (i < 0) i = 0;
+    else i = (i + dir + list.length) % list.length;
+    showPlot(list[i]);
+  }
+
+  // Selection styling matches Subhadra Mural Explorer (.hit.sel gold fill)
+  const LAYOUT_FILL_COLOR = [
+    "case",
+    ["boolean", ["feature-state", "selected"], false],
+    EXPLORER_GOLD,
+    ["boolean", ["feature-state", "hover"], false],
+    "rgba(255,255,255,0.55)",
+    LAYOUT_COLOR,
+  ];
+  const LAYOUT_FILL_OPACITY = [
+    "case",
+    ["boolean", ["feature-state", "selected"], false],
+    0.92,
+    ["boolean", ["feature-state", "hover"], false],
+    0.85,
+    0.96,
+  ];
+  const LAYOUT_OUTLINE_COLOR = [
+    "case",
+    ["boolean", ["feature-state", "selected"], false],
+    EXPLORER_GOLD_STROKE,
+    LAYOUT_LINE_COLOR,
+  ];
+  const LAYOUT_OUTLINE_WIDTH = [
+    "case",
+    ["boolean", ["feature-state", "selected"], false],
+    3.5,
+    [
+      "match",
+      ["get", "category"],
+      "road",
+      1.2,
+      "entrance",
+      2.4,
+      1.1,
+    ],
+  ];
+
+  function applyLayoutLayers() {
+    const commonVis = state.layoutOn ? "visible" : "none";
+
+    if (map.getLayer(LAYOUT_FILL)) {
+      map.setLayoutProperty(LAYOUT_FILL, "visibility", commonVis);
+    }
+    if (map.getLayer(LAYOUT_LINE)) {
+      map.setLayoutProperty(LAYOUT_LINE, "visibility", commonVis);
+    }
+    if (map.getLayer(LAYOUT_HIGHLIGHT)) {
+      map.setLayoutProperty(LAYOUT_HIGHLIGHT, "visibility", commonVis);
+    }
+    if (map.getLayer(LAYOUT_LABEL)) {
+      map.setLayoutProperty(LAYOUT_LABEL, "visibility", commonVis);
+    }
+    if (map.getLayer(LAYOUT_LABEL_ZONE)) {
+      map.setLayoutProperty(LAYOUT_LABEL_ZONE, "visibility", commonVis);
+    }
+    // Boundary KML / shadow / extrusions are not shown
+    for (const id of [LAYOUT_SHADOW, LAYOUT_BOUNDARY, LAYOUT_EXTRUSION]) {
+      if (!map.getLayer(id)) continue;
+      map.setLayoutProperty(id, "visibility", "none");
+    }
+    if (el.layoutLegend) el.layoutLegend.hidden = !state.layoutOn;
+    if (!state.layoutOn) {
+      clearLayoutSelection();
+      setSiteExplorerVisible(false);
+    }
+  }
+
+  function bringLayoutToFront() {
+    for (const id of [
+      LAYOUT_FILL,
+      LAYOUT_LINE,
+      LAYOUT_HIGHLIGHT,
+      LAYOUT_LABEL,
+      LAYOUT_LABEL_ZONE,
+    ]) {
+      if (!map.getLayer(id)) continue;
+      try {
+        map.moveLayer(id);
+      } catch (_) {
+        /* ignore */
+      }
+    }
+  }
+
+  function ensureLayoutLayers(data) {
+    const prepared = prepareLayoutData(data);
+    const labelPts = buildPlotLabelPoints(prepared);
+    indexSitePlots(prepared);
+    state.layoutData = prepared;
+    clearLayoutSelection();
+
+    // Recreate source when promoteId is missing (needed for plot highlight)
+    let needsPromoteRebuild = !map.getSource(LAYOUT_SOURCE);
+    if (!needsPromoteRebuild) {
+      try {
+        const serial = map.getSource(LAYOUT_SOURCE).serialize();
+        needsPromoteRebuild = !serial || !serial.promoteId;
+      } catch (_) {
+        needsPromoteRebuild = true;
+      }
+    }
+    if (map.getSource(LAYOUT_SOURCE) && needsPromoteRebuild) {
+      for (const id of [
+        LAYOUT_FILL,
+        LAYOUT_LINE,
+        LAYOUT_HIGHLIGHT,
+        LAYOUT_LABEL,
+        LAYOUT_LABEL_ZONE,
+        LAYOUT_SHADOW,
+        LAYOUT_BOUNDARY,
+        LAYOUT_EXTRUSION,
+      ]) {
+        if (map.getLayer(id)) {
+          try {
+            map.removeLayer(id);
+          } catch (_) {
+            /* ignore */
+          }
+        }
+      }
+      try {
+        map.removeSource(LAYOUT_SOURCE);
+      } catch (_) {
+        /* ignore */
+      }
+      if (map.getSource(LAYOUT_LABEL_SOURCE)) {
+        try {
+          map.removeSource(LAYOUT_LABEL_SOURCE);
+        } catch (_) {
+          /* ignore */
+        }
+      }
+      state.layoutHandlersBound = false;
+    }
+
+    if (!map.getSource(LAYOUT_SOURCE)) {
+      map.addSource(LAYOUT_SOURCE, {
+        type: "geojson",
+        data: prepared,
+        promoteId: "fid",
+      });
+    } else {
+      map.getSource(LAYOUT_SOURCE).setData(prepared);
+    }
+
+    if (!map.getSource(LAYOUT_LABEL_SOURCE)) {
+      map.addSource(LAYOUT_LABEL_SOURCE, {
+        type: "geojson",
+        data: labelPts,
+        promoteId: "fid",
+      });
+    } else {
+      map.getSource(LAYOUT_LABEL_SOURCE).setData(labelPts);
+    }
+
+    // Drop legacy boundary / shadow / extrusion layers if present
+    for (const id of [LAYOUT_SHADOW, LAYOUT_BOUNDARY, LAYOUT_EXTRUSION]) {
+      if (!map.getLayer(id)) continue;
+      try {
+        map.removeLayer(id);
+      } catch (_) {
+        /* ignore */
+      }
+    }
+
+    if (!map.getLayer(LAYOUT_FILL)) {
+      map.addLayer({
+        id: LAYOUT_FILL,
+        type: "fill",
+        source: LAYOUT_SOURCE,
+        filter: [
+          "all",
+          ["==", ["geometry-type"], "Polygon"],
+          ["!=", ["get", "category"], "boundary"],
+        ],
+        layout: { visibility: "none" },
+        paint: {
+          "fill-color": LAYOUT_FILL_COLOR,
+          "fill-opacity": LAYOUT_FILL_OPACITY,
+        },
+      });
+    } else {
+      map.setPaintProperty(LAYOUT_FILL, "fill-color", LAYOUT_FILL_COLOR);
+      map.setPaintProperty(LAYOUT_FILL, "fill-opacity", LAYOUT_FILL_OPACITY);
+    }
+
+    if (!map.getLayer(LAYOUT_LINE)) {
+      map.addLayer({
+        id: LAYOUT_LINE,
+        type: "line",
+        source: LAYOUT_SOURCE,
+        filter: ["!=", ["get", "category"], "boundary"],
+        layout: {
+          visibility: "none",
+          "line-cap": "square",
+          "line-join": "miter",
+        },
+        paint: {
+          "line-color": LAYOUT_OUTLINE_COLOR,
+          "line-width": LAYOUT_OUTLINE_WIDTH,
+          "line-opacity": 1,
+        },
+      });
+    } else {
+      map.setPaintProperty(LAYOUT_LINE, "line-color", LAYOUT_OUTLINE_COLOR);
+      map.setPaintProperty(LAYOUT_LINE, "line-width", LAYOUT_OUTLINE_WIDTH);
+    }
+
+    if (!map.getLayer(LAYOUT_HIGHLIGHT)) {
+      map.addLayer({
+        id: LAYOUT_HIGHLIGHT,
+        type: "line",
+        source: LAYOUT_SOURCE,
+        filter: [
+          "all",
+          ["==", ["geometry-type"], "Polygon"],
+          ["!=", ["get", "category"], "boundary"],
+        ],
+        layout: {
+          visibility: "none",
+          "line-cap": "square",
+          "line-join": "miter",
+        },
+        paint: {
+          "line-color": EXPLORER_GOLD_STROKE,
+          "line-width": 4,
+          "line-opacity": [
+            "case",
+            ["boolean", ["feature-state", "selected"], false],
+            1,
+            0,
+          ],
+        },
+      });
+    }
+
+    if (!map.getLayer(LAYOUT_LABEL)) {
+      map.addLayer({
+        id: LAYOUT_LABEL,
+        type: "symbol",
+        source: LAYOUT_LABEL_SOURCE,
+        minzoom: 13.8,
+        layout: {
+          visibility: "none",
+          "text-field": ["to-string", ["get", "plotNo"]],
+          "text-size": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            13.8,
+            11,
+            16,
+            14,
+            18,
+            18,
+          ],
+          "text-font": ["Noto Sans Bold"],
+          "text-anchor": "center",
+          "text-justify": "center",
+          "text-allow-overlap": true,
+          "text-ignore-placement": true,
+          "text-padding": 0,
+        },
+        paint: {
+          "text-color": [
+            "case",
+            ["boolean", ["feature-state", "selected"], false],
+            "#12261f",
+            "#1a1a1a",
+          ],
+          "text-halo-color": [
+            "case",
+            ["boolean", ["feature-state", "selected"], false],
+            EXPLORER_GOLD,
+            "#fff8e7",
+          ],
+          "text-halo-width": 1.8,
+        },
+      });
+    } else {
+      map.setLayoutProperty(LAYOUT_LABEL, "text-field", [
+        "to-string",
+        ["get", "plotNo"],
+      ]);
+      map.setLayoutProperty(LAYOUT_LABEL, "text-allow-overlap", true);
+      map.setLayoutProperty(LAYOUT_LABEL, "text-ignore-placement", true);
+      try {
+        map.setLayoutProperty(LAYOUT_LABEL, "text-font", ["Noto Sans Bold"]);
+      } catch (_) {
+        /* ignore */
+      }
+    }
+
+    if (!map.getLayer(LAYOUT_LABEL_ZONE)) {
+      map.addLayer({
+        id: LAYOUT_LABEL_ZONE,
+        type: "symbol",
+        source: LAYOUT_SOURCE,
+        minzoom: 14.8,
+        filter: [
+          "in",
+          ["get", "category"],
+          [
+            "literal",
+            ["road", "open_space", "amenity", "entrance", "waterlogged"],
+          ],
+        ],
+        layout: {
+          visibility: "none",
+          "text-field": [
+            "match",
+            ["get", "category"],
+            "entrance",
+            "SITE ENTRY",
+            "waterlogged",
+            "WATERLOGGED AREA",
+            "open_space",
+            [
+              "case",
+              ["!=", ["get", "area"], ""],
+              ["concat", "OPEN SPACE\n", ["to-string", ["get", "area"]], " SQ.M."],
+              "OPEN SPACE",
+            ],
+            "amenity",
+            [
+              "case",
+              ["!=", ["get", "area"], ""],
+              ["concat", "AMENITY PLOT\n", ["to-string", ["get", "area"]], " SQ.M."],
+              "AMENITY PLOT",
+            ],
+            ["upcase", ["get", "name"]],
+          ],
+          "text-size": [
+            "match",
+            ["get", "category"],
+            "road",
+            10,
+            "entrance",
+            12,
+            13,
+          ],
+          "text-anchor": "center",
+          "text-justify": "center",
+          "text-max-width": 10,
+          "text-allow-overlap": false,
+          "text-padding": 4,
+        },
+        paint: {
+          "text-color": [
+            "match",
+            ["get", "category"],
+            "entrance",
+            "#b71c1c",
+            "road",
+            "#374151",
+            "#1b5e20",
+          ],
+          "text-halo-color": "#ffffff",
+          "text-halo-width": 1.5,
+        },
+      });
+    }
+
+    if (state.layoutHandlersBound) return;
+
+    let hoverFid = null;
+    const setHover = (fid) => {
+      if (hoverFid != null && map.getSource(LAYOUT_SOURCE)) {
+        try {
+          map.setFeatureState(
+            { source: LAYOUT_SOURCE, id: hoverFid },
+            { hover: false }
+          );
+        } catch (_) {
+          /* ignore */
+        }
+      }
+      hoverFid = fid != null ? String(fid) : null;
+      if (hoverFid != null) {
+        try {
+          map.setFeatureState(
+            { source: LAYOUT_SOURCE, id: hoverFid },
+            { hover: true }
+          );
+        } catch (_) {
+          /* ignore */
+        }
+      }
+    };
+
+    map.on("mousemove", LAYOUT_FILL, (e) => {
+      const f = e.features && e.features[0];
+      map.getCanvas().style.cursor = f ? "pointer" : "";
+      const fid =
+        f && (f.id != null ? f.id : f.properties && f.properties.fid);
+      if (fid != null && String(fid) !== hoverFid) setHover(fid);
+    });
+    map.on("mouseleave", LAYOUT_FILL, () => {
+      map.getCanvas().style.cursor = "";
+      setHover(null);
+    });
+    map.on("click", LAYOUT_FILL, (e) => {
+      const f = e.features && e.features[0];
+      if (!f) return;
+      const p = f.properties || {};
+      if (p.category === "plot" && p.plotNo) {
+        // Keep full plan in view (like the explorer screenshot); zoom via toolbar
+        showPlot(p.plotNo, { fly: false });
+        return;
+      }
+      const fid =
+        f.id != null
+          ? f.id
+          : p.fid != null
+            ? p.fid
+            : null;
+      selectLayoutFeature(fid);
+      state.selectedPlotNo = null;
+      renderSitePinfo(f);
+    });
+    state.layoutHandlersBound = true;
+  }
+
+  function wireSiteExplorer() {
+    if (el.siteExit) {
+      el.siteExit.addEventListener("click", () => {
+        if (state.activeSiteId) setActiveSite(state.activeSiteId);
+      });
+    }
+    if (!el.siteFind) return;
+    el.siteFind.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const n = el.sitePlotNum && el.sitePlotNum.value;
+      if (!n) return;
+      if (!showPlot(n)) {
+        if (el.sitePlotNum) {
+          el.sitePlotNum.setCustomValidity(
+            `Enter a plot number from the active site`
+          );
+          el.sitePlotNum.reportValidity();
+        }
+      } else if (el.sitePlotNum) {
+        el.sitePlotNum.setCustomValidity("");
+      }
+    });
+    if (el.sitePlotNum) {
+      el.sitePlotNum.addEventListener("input", () => {
+        el.sitePlotNum.setCustomValidity("");
+      });
+    }
+    if (el.sitePrev) el.sitePrev.addEventListener("click", () => stepSitePlot(-1));
+    if (el.siteNext) el.siteNext.addEventListener("click", () => stepSitePlot(1));
+    if (el.siteZin) {
+      el.siteZin.addEventListener("click", () => {
+        state.siteExplorerZoom = Math.min(4, (state.siteExplorerZoom || 1) * 1.6);
+        if (state.selectedPlotNo) showPlot(state.selectedPlotNo, { fly: true });
+        else map.easeTo({ zoom: Math.min(18.5, map.getZoom() + 0.7), duration: 400 });
+      });
+    }
+    if (el.siteZout) {
+      el.siteZout.addEventListener("click", () => {
+        state.siteExplorerZoom = Math.max(1, (state.siteExplorerZoom || 1) / 1.6);
+        if (state.selectedPlotNo) showPlot(state.selectedPlotNo, { fly: true });
+        else map.easeTo({ zoom: Math.max(12, map.getZoom() - 0.7), duration: 400 });
+      });
+    }
+  }
+
+  function getSiteById(id) {
+    return SITES.find((s) => s.id === id) || null;
+  }
+
+  function syncSiteButtons() {
+    if (!el.sitesList) return;
+    const buttons = el.sitesList.querySelectorAll(".site-btn");
+    for (const btn of buttons) {
+      const id = btn.getAttribute("data-site-id");
+      const on = id === state.activeSiteId;
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.classList.toggle("is-active", on);
+    }
+  }
+
+  async function loadSiteMeta(site) {
+    if (!site?.metaUrl) return {};
+    try {
+      const res = await fetch(site.metaUrl);
+      if (!res.ok) return {};
+      return (await res.json()) || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  async function loadSiteAllotment(site) {
+    if (!site?.allotmentUrl) return { ...ALLOTMENT_DEFAULT, plots: {} };
+    try {
+      const res = await fetch(site.allotmentUrl);
+      if (!res.ok) return { ...ALLOTMENT_DEFAULT, plots: {} };
+      const data = (await res.json()) || {};
+      return {
+        labels: { ...ALLOTMENT_DEFAULT.labels, ...(data.labels || {}) },
+        colors: { ...ALLOTMENT_DEFAULT.colors, ...(data.colors || {}) },
+        plots: data.plots || {},
+      };
+    } catch (_) {
+      return { ...ALLOTMENT_DEFAULT, plots: {} };
+    }
+  }
+
+  function syncAllotmentLegend(site) {
+    const hasAllot =
+      !!(site?.allotmentUrl && Object.keys(state.siteAllotment?.plots || {}).length);
+    const c = state.siteAllotment?.colors || ALLOTMENT_DEFAULT.colors;
+    const l = state.siteAllotment?.labels || ALLOTMENT_DEFAULT.labels;
+
+    const legend = el.layoutLegend;
+    if (legend) {
+      const title = legend.querySelector(".legend-title");
+      const grid = legend.querySelector(".legend-grid");
+      if (grid) {
+        if (hasAllot) {
+          if (title) title.textContent = "Allotment key";
+          grid.innerHTML = `
+            <span><i style="background:${c.reservation}"></i>${l.reservation}</span>
+            <span><i style="background:${c.existing_villa}"></i>${l.existing_villa}</span>
+            <span><i style="background:${c.sold_out}"></i>${l.sold_out}</span>
+            <span><i style="background:${c.not_for_sale}"></i>${l.not_for_sale}</span>
+            <span><i style="background:${c.available}"></i>${l.available}</span>
+            <span><i style="background:#a8a8a8"></i>Road</span>
+            <span><i style="background:#4caf50"></i>Open space</span>
+          `;
+        } else {
+          if (title) title.textContent = "Layout key";
+          grid.innerHTML = `
+            <span><i style="background:#efe2c3"></i>Plots</span>
+            <span><i style="background:#a8a8a8"></i>Road</span>
+            <span><i style="background:#4caf50"></i>Open space</span>
+            <span><i style="background:#66bb6a"></i>Amenity</span>
+            <span><i style="background:#4fc3f7"></i>Waterlogged</span>
+            <span><i style="background:#e53935"></i>Site entry</span>
+          `;
+        }
+      }
+    }
+
+    if (el.allotmentLegend && el.allotmentLegendGrid) {
+      el.allotmentLegend.hidden = !hasAllot;
+      if (hasAllot) {
+        el.allotmentLegendGrid.innerHTML = `
+          <span><i style="background:${c.reservation}"></i>${l.reservation}</span>
+          <span><i style="background:${c.existing_villa}"></i>${l.existing_villa}</span>
+          <span><i style="background:${c.sold_out}"></i>${l.sold_out}</span>
+          <span><i style="background:${c.not_for_sale}"></i>${l.not_for_sale}</span>
+          <span><i style="background:${c.available}"></i>${l.available}</span>
+        `;
+      }
+    }
+  }
+
+  async function loadSiteGeoJson(site) {
+    if (!site) return false;
+    if (state.siteCache[site.id]) {
+      const cached = state.siteCache[site.id];
+      state.layoutData = cached.data;
+      state.layoutBounds = cached.bounds;
+      state.sitePlotMeta = cached.meta || {};
+      state.siteAllotment = cached.allotment || {
+        ...ALLOTMENT_DEFAULT,
+        plots: {},
+      };
+      ensureLayoutLayers(cached.data);
+      state.layoutLoaded = true;
+      syncAllotmentLegend(site);
+      return true;
+    }
+    if (state.layoutLoading) return false;
+
+    state.layoutLoading = true;
+    setLayoutStatus("Loading…");
+
+    try {
+      const res = await fetch(site.url);
+      if (!res.ok) throw new Error(`Site HTTP ${res.status}`);
+      const data = await res.json();
+      const count = data.features?.length || 0;
+      if (!count) throw new Error("No site features");
+
+      const meta = await loadSiteMeta(site);
+      const allotment = await loadSiteAllotment(site);
+      const bounds = computePlotsBounds(data);
+      state.siteCache[site.id] = { data, bounds, count, meta, allotment };
+      state.layoutData = data;
+      state.layoutBounds = bounds;
+      state.sitePlotMeta = meta;
+      state.siteAllotment = allotment;
+      syncAllotmentLegend(site);
+      ensureLayoutLayers(data);
+      state.layoutLoaded = true;
+      return true;
+    } catch (err) {
+      console.error("Failed to load site", site.id, err);
+      setLayoutStatus("Failed");
+      return false;
+    } finally {
+      state.layoutLoading = false;
+    }
+  }
+
+  async function setActiveSite(siteId) {
+    // Clicking the active site again clears it
+    if (state.activeSiteId === siteId) {
+      state.activeSiteId = null;
+      state.layoutOn = false;
+      state.siteExplorerZoom = 1;
+      applyLayoutLayers();
+      applyAoiVisibility();
+      syncSiteButtons();
+      setLayoutStatus("None");
+      await setSiteExplorerVisible(false);
+      return;
+    }
+
+    const site = getSiteById(siteId);
+    if (!site) return;
+
+    setLayoutStatus("Loading…");
+    const ok = await loadSiteGeoJson(site);
+    if (!ok) {
+      state.activeSiteId = null;
+      state.layoutOn = false;
+      applyLayoutLayers();
+      applyAoiVisibility();
+      syncSiteButtons();
+      await setSiteExplorerVisible(false);
+      return;
+    }
+
+    state.activeSiteId = site.id;
+    state.layoutOn = true;
+    state.siteExplorerZoom = 1;
+    applyLayoutLayers();
+    applyAoiVisibility();
+    bringLayoutToFront();
+    syncSiteButtons();
+    await setSiteExplorerVisible(true);
+
+    const cached = state.siteCache[site.id];
+    const count = cached?.count || state.layoutData?.features?.length || 0;
+    setLayoutStatus(`${site.label} · ${count}`);
+
+    // Wait for layout/resize into site-mode, then fit whole site plan
+    requestAnimationFrame(() => {
+      map.resize();
+      if (state.layoutBounds) {
+        map.fitBounds(state.layoutBounds, {
+          padding: { top: 48, bottom: 48, left: 48, right: 48 },
+          duration: 900,
+          pitch: map.getPitch(),
+          bearing: map.getBearing(),
+          essential: true,
+          maxZoom: 16.8,
+        });
+      }
+      const plots = state.sitePlotIndex;
+      if (plots.length) {
+        const prefer = plots.includes("6")
+          ? "6"
+          : plots.includes("28")
+            ? "28"
+            : plots[Math.floor(plots.length / 2)];
+        // Select plot for right panel without zooming away from full plan first
+        showPlot(prefer, { fly: false });
+      } else {
+        renderSitePinfo(null);
+      }
+    });
+  }
+
+  function wireSiteButtons() {
+    if (!el.sitesList) return;
+    el.sitesList.addEventListener("click", (e) => {
+      const btn = e.target.closest(".site-btn");
+      if (!btn) return;
+      const id = btn.getAttribute("data-site-id");
+      if (id) setActiveSite(id);
+    });
+  }
+
   function applyTerrain() {
     ensureTerrainSource();
     if (!state.terrainOn) {
@@ -1051,12 +2383,9 @@
       return;
     }
 
-    // Prefer local Subhadra DEM when loaded + enabled
-    if (state.demOn && state.demLoaded && map.getSource(DEM_TERRAIN_SOURCE)) {
-      map.setTerrain({ source: DEM_TERRAIN_SOURCE, exaggeration: 1.35 });
-    } else {
-      map.setTerrain({ source: TERRAIN_SOURCE, exaggeration: 1.2 });
-    }
+    // Always use AWS terrarium for globe terrain. The local Subhadra DEM is only
+    // ~23×23 and breaks the view (camera underground → black screen) if used here.
+    map.setTerrain({ source: TERRAIN_SOURCE, exaggeration: 1.0 });
   }
 
   function setDemStatus(text) {
@@ -1409,15 +2738,20 @@
   }
 
   function ensureSatellite() {
+    // Esri often returns "Map data not yet available" past ~17–18 here.
+    // Cap source maxzoom so MapLibre overzooms (scales) the last good tiles
+    // instead of requesting empty high-z tiles.
+    const SAT_MAXZOOM = 17;
+
     if (!map.getSource(SATELLITE_SOURCE)) {
       map.addSource(SATELLITE_SOURCE, {
         type: "raster",
         tiles: [
-          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+          "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         ],
         tileSize: 256,
-        // Keep a few extra zoom levels cached for smoother pan/zoom
-        maxzoom: 19,
+        minzoom: 0,
+        maxzoom: SAT_MAXZOOM,
         attribution: "Esri World Imagery",
       });
     }
@@ -1433,15 +2767,18 @@
             : undefined;
 
       // Keep visible at opacity 0 so tiles preload while user pans
+      // No maxzoom on the layer → overzooms past source maxzoom
       map.addLayer(
         {
           id: SATELLITE_LAYER,
           type: "raster",
           source: SATELLITE_SOURCE,
+          minzoom: 0,
           layout: { visibility: "visible" },
           paint: {
             "raster-opacity": 0,
             "raster-fade-duration": 0,
+            "raster-resampling": "linear",
           },
         },
         beforeId
@@ -1718,7 +3055,6 @@
     setBuildingsStatus("Loading…");
     hideBasemapBuildings();
     setMapAtmosphere();
-    applyTerrain();
     // Preload satellite under the basemap (opacity 0) for instant toggle
     ensureSatellite();
     if (state.satelliteOn) fadeSatellite(true);
@@ -1735,27 +3071,38 @@
       applyContours();
     }
     if (state.demOn) applyDemOverlay();
-
-    if (state.plotsOn && state.plotsBounds) {
-      fitToPlots({
-        duration: 1200,
-        pitch: VIEW_3D.pitch,
-        bearing: VIEW_3D.bearing,
-        maxZoom: 16,
-      });
-    } else {
-      fitToAoi({
-        duration: 1200,
-        pitch: VIEW_3D.pitch,
-        bearing: VIEW_3D.bearing,
-        maxZoom: 18.2,
-      });
+    if (state.layoutOn) {
+      applyLayoutLayers();
+      bringLayoutToFront();
     }
+
+    // Pitch into 3D from the current view — do not zoom in further (that was
+    // clipping the camera into terrain and turning the screen black).
+    const zoom3d = Math.min(map.getZoom(), VIEW_3D.maxZoom);
+    map.easeTo({
+      center: map.getCenter(),
+      zoom: zoom3d,
+      pitch: VIEW_3D.pitch,
+      bearing: VIEW_3D.bearing,
+      duration: 1000,
+      essential: true,
+    });
+
+    // Enable terrain after the camera starts moving (avoids one-frame black flash)
+    map.once("moveend", () => {
+      if (state.mode !== "3d") return;
+      applyTerrain();
+      // Nudge zoom out slightly if terrain still pushes camera underground
+      if (map.getZoom() > VIEW_3D.maxZoom) {
+        map.easeTo({ zoom: VIEW_3D.maxZoom, duration: 400, essential: true });
+      }
+    });
 
     map.once("idle", () => {
       if (state.buildingsReady) setBuildingsStatus("Ready");
       if (state.plotsOn) bringPlotsToFront();
       if (state.contourOn) bringContoursToFront();
+      if (state.layoutOn) bringLayoutToFront();
     });
   }
 
@@ -1767,6 +3114,7 @@
 
     map.setTerrain(null);
     setBuildingLayersVisible(false);
+    if (state.layoutOn) applyLayoutLayers();
     if (state.satFadeRaf) cancelAnimationFrame(state.satFadeRaf);
     // Keep satellite/LULC preferences; only clear pitch-dependent terrain
     if (!state.satelliteOn) setSatelliteOpacity(0);
@@ -1819,16 +3167,27 @@
     setDemVisible(el.chkDem.checked);
   });
 
+  wireSiteButtons();
+  wireSiteExplorer();
+  if (window.SiteExplorer?.init) window.SiteExplorer.init();
+
   map.on("load", () => {
     findLayerAnchors();
     detectBuildingSource();
     ensureTerrainSource();
     addAoiLayers();
+    // Apply satellite on first paint (checkbox can be on before any toggle)
+    ensureSatellite();
+    if (state.satelliteOn) fadeSatellite(true);
+    else setSatelliteOpacity(0);
     ensureLulc();
+    if (state.lulcOn) fadeLulc(true);
     fitToAoi({ duration: 0, pitch: 0, bearing: 0, maxZoom: 18 });
     setPlotsStatus("Off");
     setContourStatus("Off");
     setDemStatus("Off");
+    setLayoutStatus("None");
+    syncSiteButtons();
 
     window.addEventListener("resize", () => map.resize());
   });
@@ -1842,5 +3201,8 @@
     setPlotsVisible,
     setContoursVisible,
     setDemVisible,
+    setActiveSite,
+    showPlot,
+    SITES,
   };
 })();

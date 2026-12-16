@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2" xmlns:kml="http://www.opengis.net/kml/2.2" xmlns:atom="http://www.w3.org/2005/Atom">
+<Document>
+	<name>Subhadra Mural.kml</name>
+	<StyleMap id="msn_ylw-pushpin">
+		<Pair>
+			<key>normal</key>
+			<styleUrl>#sn_ylw-pushpin</styleUrl>
+		</Pair>
+		<Pair>
+			<key>highlight</key>
+			<styleUrl>#sh_ylw-pushpin</styleUrl>
+		</Pair>
+	</StyleMap>
+	<Style id="sh_ylw-pushpin">
+		<IconStyle>
+			<scale>1.3</scale>
+			<Icon>
+				<href>http://maps.google.com/mapfiles/kml/pushpin/ylw-pushpin.png</href>
+			</Icon>
+			<hotSpot x="20" y="2" xunits="pixels" yunits="pixels"/>
+		</IconStyle>
+		<BalloonStyle>
+		</BalloonStyle>
+		<PolyStyle>
+			<fill>0</fill>
+		</PolyStyle>
+	</Style>
+	<Style id="sn_ylw-pushpin">
+		<IconStyle>
+			<scale>1.1</scale>
+			<Icon>
+				<href>http://maps.google.com/mapfiles/kml/pushpin/ylw-pushpin.png</href>
+			</Icon>
+			<hotSpot x="20" y="2" xunits="pixels" yunits="pixels"/>
+		</IconStyle>
+		<BalloonStyle>
+		</BalloonStyle>
+		<PolyStyle>
+			<fill>0</fill>
+		</PolyStyle>
+	</Style>
+	<Placemark>
+		<name>Subhadra Mural</name>
+		<description>Subhadra Mural Properties</description>
+		<styleUrl>#msn_ylw-pushpin</styleUrl>
+		<Polygon>
+			<tessellate>1</tessellate>
+			<outerBoundaryIs>
+				<LinearRing>
+					<coordinates>
+						73.54472518524402,19.90612445271088,0 73.54471038599172,19.9066393715944,0 73.5448176937941,19.90666372519044,0 73.54493980281416,19.90668807860339,0 73.54505451136043,19.906712432019,0 73.54506191277602,19.90686551551252,0 73.54481769827811,19.90753351707857,0 73.5451359236108,19.90757874461378,0 73.54513962172042,19.90730736942788,0 73.54521732660714,19.90716124380195,0 73.54545044522449,19.90718211691474,0 73.54556515263982,19.90698380294596,0 73.54565395972857,19.90696640611975,0 73.5455096520444,19.90739434590848,0 73.54552445874819,19.90786751363704,0 73.54549115749846,19.90798928513496,0 73.5454430548223,19.90810757764915,0 73.54548006007481,19.90825370333625,0 73.54538385374158,19.90842070494789,0 73.54536165484286,19.90864337387747,0 73.54531355171487,19.90873035424006,0 73.54359902955031,19.90807402422366,0 73.54312966864127,19.90758603174856,0 73.54472518524402,19.90612445271088,0 
+					</coordinates>
+				</LinearRing>
+			</outerBoundaryIs>
+		</Polygon>
+		<atom:link rel="app" href="https://www.google.com/earth/about/versions/#earth-pro" title="Google Earth Pro 7.3.7.1327"></atom:link>
+	</Placemark>
+</Document>
+</kml>
