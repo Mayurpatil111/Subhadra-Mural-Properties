@@ -45,6 +45,13 @@
       url: "site 2/layout.geojson",
       explorer: false,
     },
+    {
+      id: "site3",
+      label: "Site 3",
+      subtitle: "Subhadra Lake View",
+      url: "site 3/layout.geojson",
+      explorer: false,
+    },
   ];
 
   const ALLOTMENT_DEFAULT = {
@@ -77,6 +84,35 @@
   const LAYOUT_EXTRUSION = "mural-layout-extrusion";
   const EXPLORER_GOLD = "#ffc828";
   const EXPLORER_GOLD_STROKE = "#ffffff";
+  // Plot numbers should shrink with the layout when the camera pulls back
+  const LAYOUT_LABEL_SIZE = [
+    "interpolate",
+    ["exponential", 1.4],
+    ["zoom"],
+    14.2,
+    6,
+    15.4,
+    8,
+    16.4,
+    10,
+    17.4,
+    13,
+    18.4,
+    17,
+    19.4,
+    22,
+  ];
+  const LAYOUT_LABEL_HALO = [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    14.2,
+    0.7,
+    16.5,
+    1.2,
+    18.5,
+    1.8,
+  ];
   // Plot fills use allotment status when present (Site 1), else cream
   const LAYOUT_COLOR = [
     "case",
@@ -107,6 +143,8 @@
       "#e53935",
       "waterlogged",
       "#4fc3f7",
+      "site",
+      "#efe2c3",
       "boundary",
       "#222222",
       "#d6d3d1",
@@ -141,6 +179,8 @@
       "#33691e",
       "waterlogged",
       "#0277bd",
+      "site",
+      "#0f6b5c",
       "#1a1a1a",
     ],
   ];
@@ -1301,6 +1341,14 @@
         ? `Plot 1–${index[index.length - 1]}`
         : "Plot no.";
     }
+    if (el.siteFind) {
+      const hidePlots = !index.length;
+      for (const node of el.siteFind.querySelectorAll(
+        "label, input, button[type='submit'], #site-prev, #site-next, .site-find-sep"
+      )) {
+        node.hidden = hidePlots;
+      }
+    }
   }
 
   function explorerRow(k, v, wait) {
@@ -1455,6 +1503,26 @@
   function renderSitePinfo(feature) {
     if (!el.sitePinfo) return;
     if (!feature) {
+      const site = getSiteById(state.activeSiteId);
+      const outline = (state.layoutData?.features || []).find(
+        (f) => f.properties?.category === "site"
+      );
+      if (site && outline && !state.sitePlotIndex.length) {
+        const p = outline.properties || {};
+        el.sitePinfo.innerHTML = `
+          <h2>${escapeHtml(site.subtitle || site.label)}</h2>
+          <dl>
+            ${explorerRow("Type", "Site boundary")}
+            ${
+              p.area
+                ? explorerRow("Size, estimated", `about ${escapeHtml(String(p.area))}`)
+                : explorerRow("Size, estimated", "to be added", true)
+            }
+          </dl>
+          <p class="note">This KML currently has the site outline only. Plot layout can be added later.</p>
+        `;
+        return;
+      }
       el.sitePinfo.innerHTML =
         '<p class="site-pinfo-empty">Tap a plot on the plan.</p>';
       return;
@@ -1556,6 +1624,7 @@
       amenity: "Amenity plot",
       entrance: "Site entry",
       waterlogged: "Waterlogged area",
+      site: "Site boundary",
     };
     el.sitePinfo.innerHTML = `
       <h2>${escapeHtml(p.name || titleMap[cat] || "Feature")}</h2>
@@ -1928,21 +1997,11 @@
         id: LAYOUT_LABEL,
         type: "symbol",
         source: LAYOUT_LABEL_SOURCE,
-        minzoom: 13.8,
+        minzoom: 14.2,
         layout: {
           visibility: "none",
           "text-field": ["to-string", ["get", "plotNo"]],
-          "text-size": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            13.8,
-            11,
-            16,
-            14,
-            18,
-            18,
-          ],
+          "text-size": LAYOUT_LABEL_SIZE,
           "text-font": ["Noto Sans Bold"],
           "text-anchor": "center",
           "text-justify": "center",
@@ -1963,7 +2022,7 @@
             EXPLORER_GOLD,
             "#fff8e7",
           ],
-          "text-halo-width": 1.8,
+          "text-halo-width": LAYOUT_LABEL_HALO,
         },
       });
     } else {
@@ -1971,8 +2030,15 @@
         "to-string",
         ["get", "plotNo"],
       ]);
+      map.setLayoutProperty(LAYOUT_LABEL, "text-size", LAYOUT_LABEL_SIZE);
       map.setLayoutProperty(LAYOUT_LABEL, "text-allow-overlap", true);
       map.setLayoutProperty(LAYOUT_LABEL, "text-ignore-placement", true);
+      map.setPaintProperty(LAYOUT_LABEL, "text-halo-width", LAYOUT_LABEL_HALO);
+      try {
+        map.setLayerZoomRange(LAYOUT_LABEL, 14.2, 24);
+      } catch (_) {
+        /* ignore */
+      }
       try {
         map.setLayoutProperty(LAYOUT_LABEL, "text-font", ["Noto Sans Bold"]);
       } catch (_) {

@@ -158,8 +158,10 @@ body {
 }
 
 #app.site-mode .maplibregl-ctrl-top-right {
-  top: calc(134px + var(--safe-top));
-  right: calc(12px + min(380px, 40vw) + var(--safe-right));
+  top: 10px;
+  right: 10px;
+  left: auto;
+  bottom: auto;
 }
 
 #app.site-mode.xtab-region .maplibregl-ctrl-top-right,
@@ -1368,7 +1370,10 @@ body {
   }
 
   #app.site-mode .maplibregl-ctrl-top-right {
-    right: calc(12px + var(--safe-right));
+    top: 10px;
+    right: 10px;
+    left: auto;
+    bottom: auto;
   }
 
   .site-pinfo h2 {

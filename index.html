@@ -17,7 +17,7 @@
     rel="stylesheet"
     href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
   />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=ctrl-corner" />
 </head>
 <body>
   <div id="app">
@@ -44,7 +44,7 @@
         <button type="button" data-xtab="plot" aria-pressed="true">Find a plot</button>
         <button type="button" data-xtab="region" aria-pressed="false" id="xtab-region">Around the site</button>
         <button type="button" data-xtab="tour" aria-pressed="false" id="xtab-tour">Fly over</button>
-        <button type="button" id="site-kiosk" aria-pressed="false">Kiosk mode</button>
+        <!-- <button type="button" id="site-kiosk" aria-pressed="false">Kiosk mode</button> -->
       </nav>
     </header>
 
@@ -63,8 +63,8 @@
         <button type="button" id="site-prev">Previous</button>
         <button type="button" id="site-next">Next</button>
         <span class="site-find-sep" aria-hidden="true"></span>
-        <button type="button" id="site-zin">Zoom in</button>
-        <button type="button" id="site-zout">Zoom out</button>
+        <!-- <button type="button" id="site-zin">Zoom in</button>
+        <button type="button" id="site-zout">Zoom out</button> -->
       </form>
     </div>
 
@@ -149,6 +149,16 @@
           >
             <span class="site-btn-name">Site 2</span>
             <span class="site-btn-meta">Subhadra Tranquill</span>
+          </button>
+          <button
+            type="button"
+            class="site-btn"
+            id="site-btn-site3"
+            data-site-id="site3"
+            aria-pressed="false"
+          >
+            <span class="site-btn-name">Site 3</span>
+            <span class="site-btn-meta">Subhadra Lake View</span>
           </button>
         </div>
 
